@@ -1,0 +1,33 @@
+# Node + tooling
+node_modules/
+theme/dev/node_modules/
+
+# Rendered site output — built and deployed in CI (see
+# .github/workflows/gh-pages.yml), never committed.
+output/
+
+# Temp / build / log dirs
+.tmp/
+theme/dev/.tmp/
+/build/
+_tmp/
+.forester-logs/
+.rag/
+.venv/
+
+# Local DBs and caches
+*.sqlite
+notes.db
+.ruff_cache
+.pytest_cache
+*/**/__pycache__
+typings/
+
+# Local config / secrets / agent state
+.env
+.forester-rag.yaml
+.forester-rag.yml
+forester-rag.yaml
+forester-rag.yml
+AGENTS.md
+logs.txt

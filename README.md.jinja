@@ -1,0 +1,41 @@
+# [[ project_name ]]
+
+A [Forester](https://www.jonmsterling.com/forester/) forest, scaffolded from
+[`forest-template`](https://github.com/KaiErikNiermann/forest-template) — it
+ships the TS build pipeline, theme, macros and tooling; the `.tree` notes are
+yours.
+
+## Setup
+
+```sh
+pnpm install          # build pipeline + dev deps + git hooks (husky)
+```
+
+Publishing needs nothing else: CI builds the site inside the
+[`forester-ci`](https://github.com/KaiErikNiermann/forester) image (forester +
+LaTeX + Node), so you don't install forester or a TeX distro to deploy. For
+local live-preview you do want the [`forester`](https://www.jonmsterling.com/forester/)
+binary (and a TeX distro with `latex` + `dvisvgm`) on your `PATH`.
+
+## Everyday commands
+
+```sh
+just new              # scaffold a new note (trees/NNNN.tree)
+just refs             # generate reference trees from references.bib
+just refs --add <doi> # resolve a DOI/URL via citation.js, append, generate
+just build            # render the site locally into output/ (needs forester)
+just serve            # live-reloading dev server
+```
+
+The husky pre-push hook runs lint + typecheck + render tests. Building/deploying
+is CI's job — push to `main` and `.github/workflows/gh-pages.yml` publishes to
+GitHub Pages.
+
+## Pulling template updates
+
+When `forest-template` gains build/theme improvements, pull them in with a
+3-way merge that preserves your notes and local edits:
+
+```sh
+copier update
+```

@@ -1,0 +1,62 @@
+# Copier configuration for the Forester forest template.
+#
+#   copier copy gh:KaiErikNiermann/forest-template my-forest   # scaffold
+#   copier update                                              # pull upstream changes
+#
+# Jinja delimiters are retuned to [[ ]] / [% %] so they never clash with the
+# { } that saturate Forester (.tree) markup and JSON. Templated files therefore
+# use [[ var ]], not the default {{ var }}.
+_envops:
+  variable_start_string: "[["
+  variable_end_string: "]]"
+  block_start_string: "[%"
+  block_end_string: "%]"
+  comment_start_string: "[#"
+  comment_end_string: "#]"
+
+_templates_suffix: .jinja
+
+# Files the template repo owns for its own sake — never copied into a forest.
+_exclude:
+  - copier.yml
+  - TEMPLATE.md
+  - .sync-manifest.json
+  - .git
+  - .github/workflows/template-ci.yml
+  - "*.pyc"
+  - __pycache__
+  - .DS_Store
+
+# ---------------------------------------------------------------------------
+# Questions
+# ---------------------------------------------------------------------------
+
+project_name:
+  type: str
+  help: Human-readable forest title (shown on the landing page)
+  default: My Forest
+
+project_slug:
+  type: str
+  help: package.json name / repo slug (kebab-case)
+  default: "[[ project_name | lower | replace(' ', '-') | replace('_', '-') ]]"
+
+author:
+  type: str
+  help: Your name
+  default: ""
+
+institution:
+  type: str
+  help: Institution shown on the landing page (blank to omit)
+  default: ""
+
+position:
+  type: str
+  help: Role/position shown on the landing page (blank to omit)
+  default: ""
+
+site_url:
+  type: str
+  help: "Published site URL for forest.toml (keep the trailing slash)"
+  default: "http://localhost/"
