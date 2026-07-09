@@ -58,5 +58,8 @@ position:
 
 site_url:
   type: str
-  help: "Published site URL for forest.toml (keep the trailing slash)"
-  default: "http://localhost/"
+  help: >-
+    Published site URL for forest.toml — its last path segment is the base path
+    (e.g. https://<you>.github.io/<repo>/). Keep a trailing path segment so
+    `just serve` and GitHub Pages agree; the default embeds the slug for local dev.
+  default: "http://localhost/[[ project_slug ]]/"
