@@ -22,7 +22,8 @@ export type StageName =
   | "graph-vendor"
   | "graph-data"
   | "graph-page"
-  | "d3-figures";
+  | "d3-figures"
+  | "notation-registry";
 
 export const ALL_STAGE_NAMES: readonly StageName[] = [
   "verso",
@@ -37,6 +38,7 @@ export const ALL_STAGE_NAMES: readonly StageName[] = [
   "graph-data",
   "graph-page",
   "d3-figures",
+  "notation-registry",
 ] as const;
 
 export type Stage<N extends StageName = StageName> = Readonly<{

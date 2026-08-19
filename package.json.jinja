@@ -17,7 +17,7 @@
     "serve:python": "python3 -m http.server 1313 -d output",
     "dev": "pnpm run serve",
     "test": "pnpm -C theme/dev test",
-    "test:render": "tsx --test scripts/build/render/__tests__/*.test.ts",
+    "test:render": "tsx --test scripts/build/render/__tests__/*.test.ts scripts/build/graph/__tests__/*.test.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:server": "tsc --noEmit",
     "typecheck:browser": "tsc -p scripts/dev/tsconfig.json --noEmit && tsc -p theme/dev/tsconfig.json --noEmit",

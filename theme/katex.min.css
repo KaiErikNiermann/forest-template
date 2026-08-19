@@ -233,6 +233,7 @@
 }
 .katex .textbf {
   font-weight: 700;
+  font-family: 'Libertinus Serif', serif;
 }
 .katex .textit {
   font-style: italic;
@@ -1121,6 +1122,8 @@
 .katex-display > .katex > .katex-html {
   display: block;
   position: relative;
+  /* slight top margin */
+  margin-top: 0.2em;
 }
 .katex-display > .katex > .katex-html > .tag {
   position: absolute;

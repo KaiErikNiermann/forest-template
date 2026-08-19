@@ -6,6 +6,7 @@ import { graphData } from "./stages/graph-data";
 import { graphPage } from "./stages/graph-page";
 import { graphVendor } from "./stages/graph-vendor";
 import { inlineAssets } from "./stages/inline-assets";
+import { notationRegistry } from "./stages/notation-registry";
 import { inlineVerso } from "./stages/inline-verso";
 import { publish } from "./stages/publish";
 import { themeSync } from "./stages/theme-sync";
@@ -30,4 +31,5 @@ export const stages: readonly Stage[] = [
   graphData,
   graphPage,
   d3Figures,
+  notationRegistry,
 ] as const;

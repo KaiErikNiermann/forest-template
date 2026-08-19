@@ -5,7 +5,7 @@
  */
 import { h } from "hastscript";
 import type { Element } from "hast";
-import { SUN_ICON, MOON_ICON, SHARE_ICON, EYE_ICON, EYE_OFF_ICON } from "./icons";
+import { SUN_ICON, MOON_ICON, SHARE_ICON, EYE_ICON, EYE_OFF_ICON, LIST_ICON } from "./icons";
 
 const stylesheet = (href: string): Element => h("link", { rel: "stylesheet", href });
 const script = (src: string, attrs: Record<string, unknown> = {}): Element => h("script", { ...attrs, src });
@@ -66,9 +66,21 @@ const commentsToggle = (): Element =>
     ],
   );
 
-/** The fixed top-right cluster of page-chrome buttons (theme + hide-comments). */
+// Opens the table of contents in a side drawer. Rendered `hidden`: toc-popout.ts
+// reveals it only once the real TOC is actually out of view (scrolled past, or
+// pushed below the fold by the narrow layout), and never at all on a page that
+// has no TOC. It sits FIRST in the cluster, which is right-anchored — so when it
+// appears it grows leftward and the theme/comments buttons never shift.
+const tocToggle = (): Element =>
+  h(
+    "button",
+    { id: "toc-toggle", class: "page-control toc-toggle", type: "button", hidden: true, "aria-expanded": "false", "aria-label": "Show table of contents", title: "Show table of contents" },
+    [h("span", { class: "page-control__icon", "aria-hidden": "true" }, [LIST_ICON])],
+  );
+
+/** The fixed top-right cluster of page-chrome buttons (TOC + hide-comments + theme). */
 export const pageControls = (): Element =>
-  h("div", { class: "page-controls" }, [commentsToggle(), themeToggle()]);
+  h("div", { class: "page-controls" }, [tocToggle(), commentsToggle(), themeToggle()]);
 
 export const homeHeader = (baseUrl: string): Element =>
   h("header", { class: "header" }, [

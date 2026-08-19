@@ -702,17 +702,25 @@ nav#toc h1 {
   font-size: 16pt;
 }
 
+/* The pop-out drawer holds a clone of this same list, so every list rule below is
+   shared with `.toc-drawer__body` — the ■ bullet is an <a class="bullet">, and
+   without `list-style-type: none` the clone would show a UA disc *next to* the
+   square. Keeping one selector list is what stops the two copies drifting. */
 nav#toc,
-nav#toc a {
+nav#toc a,
+.toc-drawer__body,
+.toc-drawer__body a {
   color: var(--muted-color);
 }
 
-nav#toc .link {
+nav#toc .link,
+.toc-drawer__body .link {
  box-shadow: none;
  text-decoration: none;
 }
 
-nav#toc a.bullet {
+nav#toc a.bullet,
+.toc-drawer__body a.bullet {
  opacity: 0.7;
  margin-left: 0.4em;
  margin-right: 0.3em;
@@ -725,16 +733,52 @@ nav#toc h2 {
   font-size: 1.1em;
 }
 
-nav#toc ul {
+nav#toc ul,
+.toc-drawer__body ul {
   list-style-type: none;
 }
 
-nav#toc li > ul {
+/* Each entry is a flex row: the ■ is its own column and the title is a block that
+   wraps inside the remaining width, so a continuation line aligns under the
+   entry's first character instead of falling back to the list's left edge. (The
+   padding + negative text-indent version of a hanging indent would need the
+   bullet's exact advance width hardcoded; flex measures it.) */
+nav#toc li,
+.toc-drawer__body li {
+ display: flex;
+ flex-wrap: wrap;
+ align-items: baseline;
+ /* Leading WITHIN an entry is deliberately tighter than the gap BETWEEN entries.
+    That proximity contrast is what keeps a three-line title reading as one item,
+    which is what makes variable-length titles look uniform — no truncation and
+    no marker that would make "long" look like a category of its own. */
+ line-height: 1.35;
+ margin-bottom: 0.5em;
+}
+
+nav#toc li > a.bullet,
+.toc-drawer__body li > a.bullet {
+ flex: none;
+}
+
+nav#toc li > .link,
+.toc-drawer__body li > .link {
+ flex: 1 1 0;
+ min-width: 0;
+}
+
+/* A child list is a level, not a third column — it takes its own row. */
+nav#toc li > ul,
+.toc-drawer__body li > ul {
+ flex: 0 0 100%;
  padding-left: 1em;
 }
 
-nav#toc li {
- list-style-position: inside;
+/* Leaf entries carry an empty child list; without this it becomes a zero-content
+   flex row that still contributes the UA's block margin. */
+nav#toc li > ul:empty,
+.toc-drawer__body li > ul:empty {
+ display: none;
 }
 
 .block {
@@ -1390,11 +1434,14 @@ figure.embed-text {
   z-index: 30;
 }
 
-.symref:hover .symref-preview,
-.symref:focus-within .symref-preview {
+/* The popover is a single element on <body> shared by \symref and \notation,
+   so it can no longer be revealed by a :hover on an ancestor — JS toggles
+   .is-open. pointer-events must be auto or its links are unclickable. */
+.symref-preview.is-open {
   opacity: 1;
   transform: translateY(0);
   visibility: visible;
+  pointer-events: auto;
 }
 
 .symref-preview p:last-child {
@@ -1405,6 +1452,85 @@ figure.embed-text {
   color: var(--muted-color);
   font-style: italic;
 }
+
+/* ---------------------------------------------------------------------------
+ * Documented math symbols — \notation{addr}{body} in base-macros marks a symbol
+ * with data-notation; notation.ts pairs it with notation.json and opens the
+ * popover above. The .notation class is added by JS only once the registry has
+ * loaded, so a symbol never advertises a hover that cannot open.
+ * ------------------------------------------------------------------------- */
+
+/* text-decoration, NOT border-bottom: KaTeX positions spans by height and
+   vertical-align, and a border would add to the box and shift the baseline. */
+.katex .notation {
+  cursor: help;
+  text-decoration: underline dotted var(--link-underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+  transition: background-color 0.12s ease, text-decoration-color 0.12s ease;
+}
+
+.katex .notation:hover,
+.katex .notation.is-active {
+  background-color: var(--surface-hover);
+  text-decoration-color: var(--link-color);
+}
+
+/* Keyboard focus lands on the off-screen .notation-a11y anchor, so the visible
+   focus indicator has to be drawn on the symbol it stands for. */
+.katex .notation.is-active {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.notation-taxon {
+  color: var(--muted-color);
+  font-weight: 400;
+}
+
+.notation-title {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.35em;
+  text-decoration: none;
+  color: inherit;
+}
+
+.notation-title:hover {
+  text-decoration: underline;
+}
+
+.notation-more {
+  display: block;
+  margin-top: 0.45em;
+  font-size: 0.9em;
+}
+
+/* Block math inside a summary shouldn't get its full standalone margins. */
+.symref-preview .katex-display {
+  margin: 0.4em 0;
+}
+
+/* Keyboard / assistive-tech affordance. KaTeX marks its visual output
+   aria-hidden and drops \htmlData from the MathML branch, so the symbol itself
+   can never be an accessible trigger — this anchor sits after the .katex root,
+   outside that subtree, off-screen until focused. */
+.notation-a11y {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Deliberately stays clipped even when focused: revealing it would reflow the
+   sentence it sits inside. The focus indicator is the outline drawn on the
+   symbol (.notation.is-active) plus the popover, which opens on focus. */
 
 /* ---------------------------------------------------------------------------
  * d3 figures — mount points for \d3{name} (sidecar) and \d3inline (escape
@@ -1668,6 +1794,114 @@ a.slug {
 .comments-toggle[aria-pressed='true'] .page-control__icon--on { display: none; }
 .comments-toggle[aria-pressed='true'] .page-control__icon--off { display: flex; }
 .comments-toggle[aria-pressed='true'] { color: var(--muted-color); }
+
+/* `.page-control` sets display:flex, which would otherwise defeat the `hidden`
+   attribute — so a hidden control has to say so explicitly. This is what lets
+   #toc-toggle ship hidden and be revealed by JS only when it's useful. */
+.page-control[hidden] { display: none; }
+
+/* --- pop-out table of contents -------------------------------------------- */
+
+/* Closed state is visibility (not display) so the slide can animate, and so the
+   drawer stays out of the a11y tree and out of tab order while shut. */
+.toc-drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  /* border-box: the sheet doesn't set a global box-sizing, so without this the
+     padding would be added on top of the declared width. */
+  box-sizing: border-box;
+  width: min(24rem, 85vw);
+  overflow-y: auto;
+  padding: 1rem 1.25rem 2rem;
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-left: 1px solid var(--code-border-color);
+  box-shadow: -8px 0 24px var(--code-shadow-color);
+  transform: translateX(100%);
+  visibility: hidden;
+  /* visibility is discrete: transitioning it would defer the flip to visible by
+     half the duration, which is long enough that focusing the drawer right after
+     opening is a no-op. So flip it instantly on the way in, and delay it to the
+     end of the slide on the way out (which is what keeps the exit animated). */
+  transition: transform .18s ease, visibility 0s linear .18s;
+}
+
+.toc-drawer[data-open='true'] {
+  transform: none;
+  visibility: visible;
+  transition: transform .18s ease, visibility 0s;
+}
+
+.toc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(0, 0, 0, .28);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease, visibility 0s linear .18s;
+}
+
+.toc-backdrop[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .18s ease, visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toc-drawer,
+  .toc-backdrop {
+    transition: none;
+  }
+}
+
+.toc-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: .5em;
+  padding-bottom: .5em;
+  border-bottom: 1px solid var(--hr-color);
+}
+
+.toc-drawer__title {
+  margin: 0;
+  font-size: 14pt;
+}
+
+.toc-drawer__close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid var(--code-border-color);
+  border-radius: 0.5rem;
+  background: var(--bg-color);
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.toc-drawer__close:hover { border: 1px dashed var(--link-color); }
+.toc-drawer__close:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+/* The cloned list inherits the TOC's own list rules (see the nav#toc block); only
+   the OUTERMOST list needs its 40px UA indent trimmed, since the drawer already
+   supplies its own padding. Nested lists keep the shared 1em step, so the ■
+   markers stay on exactly the same rhythm as the in-page TOC. */
+.toc-drawer__body > ul {
+  margin: 0;
+  padding-left: 0;
+}
 
 /* Theme toggle: show the icon for the theme you'd switch TO — moon in light, sun in
    dark. Driven purely by the :root[data-theme] carrier so the right glyph is correct
@@ -1953,6 +2187,7 @@ img {
 
 figure {
   text-align: center;
+  margin: 0em !important;
 }
 
 /* Clickable quiver diagram links */

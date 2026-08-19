@@ -204,6 +204,46 @@ const DEV_SCRIPT = String.raw`<script>
 
   var wsUrl = "ws://${WS_HOST}:${WS_PORT}";
 
+  // Reloading mid-edit is how the styling UI loses work: writing a style kicks
+  // off the very build whose reload would then cancel the drag in progress and
+  // discard anything not yet committed. So ask the UI whether it's mid-flight
+  // and hold the reload until it goes quiet (capped, so a wedged flag can't
+  // pin the page on stale output forever).
+  var RELOAD_POLL = 400;
+  var RELOAD_MAX_WAIT = 60000;
+  var reloadPending = false;
+
+  // NB: named to not collide with the styleUi script element below — one scope.
+  function getStyleUi() {
+    var ui = window.__styleUi;
+    return ui && typeof ui.busy === "function" ? ui : null;
+  }
+
+  // Reloading is the point of this socket, so every failure path here must end
+  // in a reload: the caller's catch swallows throws, which would otherwise turn
+  // any bug in the gate into a silently dead hot reload.
+  function requestReload() {
+    try {
+      var ui = getStyleUi();
+      if (!ui || !ui.busy()) { location.reload(); return; }
+      if (reloadPending) return;
+      reloadPending = true;
+      if (typeof ui.notify === "function") ui.notify("built — reloading once you pause");
+      var waited = 0;
+      var timer = setInterval(function() {
+        waited += RELOAD_POLL;
+        var cur = null;
+        try { cur = getStyleUi(); } catch(_) {}
+        if (cur && cur.busy() && waited < RELOAD_MAX_WAIT) return;
+        clearInterval(timer);
+        try { if (cur && typeof cur.flush === "function") cur.flush(); } catch(_) {}
+        location.reload();
+      }, RELOAD_POLL);
+    } catch(_) {
+      location.reload();
+    }
+  }
+
   function wsConnect() {
     var ws = new WebSocket(wsUrl);
     ws.onmessage = function(e) {
@@ -211,7 +251,7 @@ const DEV_SCRIPT = String.raw`<script>
         var msg = JSON.parse(e.data);
         if (msg.type === "build_start") { showBuilding(); return; }
         if (msg.type === "build_done") { showBuilt(msg.epoch); return; }
-        if (msg.type === "reload") { location.reload(); return; }
+        if (msg.type === "reload") { requestReload(); return; }
       } catch(_) {}
     };
     ws.onclose = function() { setTimeout(wsConnect, 2000); };
@@ -340,10 +380,16 @@ const DEV_SCRIPT = String.raw`<script>
     showAttachDialog(file, tree, ext, "paste-" + pad2(d.getHours()) + pad2(d.getMinutes()) + pad2(d.getSeconds()));
   });
 
-  // Load the dev-only table/figure styling UI (served by the dev server).
-  var styleUi = document.createElement("script");
-  styleUi.src = "/__dev/style-ui.js";
-  document.body.appendChild(styleUi);
+  // Load the dev-only browser modules (served by the dev server): the table/figure
+  // styling UI, and the theme toolbar. They're type-stripped, not templated, so hand
+  // style-ui the public base segment it needs to pull the tree id out of the URL
+  // (SITE comes from the forest.toml url).
+  window.__devSite = "${SITE}";
+  ["style-ui", "theme-ui"].forEach(function(name) {
+    var s = document.createElement("script");
+    s.src = "/__dev/" + name + ".js";
+    document.body.appendChild(s);
+  });
 })();
 </script>`;
 
@@ -662,7 +708,9 @@ app.use((req, res: ServerResponse, next) => {
 //
 // POST /__dev/style?tree=<id>&id=<style-id>  with the style string as the body
 // (e.g. "align=center width=70 cols=120,80"). Append/replace (or delete, when the
-// body is empty) the `\meta{style:<style-id>}{…}` line in the tree's frontmatter.
+// body is empty) the `\meta{style:<style-id>}{…}` line in the frontmatter of the
+// tree file that owns <id> — the file itself, or, for a page that is an inline
+// subtree, the enclosing file tree (see ownerTreeFile).
 // A single frontmatter-line edit keyed by an exact id — no body parsing.
 // Loopback-only.
 // ---------------------------------------------------------------------------
@@ -697,6 +745,64 @@ const setStyleMeta = (
   return { action: "inserted" };
 };
 
+// A page's URL segment names a *tree*, and a tree is not always a *file*: an
+// inline `\subtree[<id>]{…}` gets a page of its own but has no trees/<id>.tree.
+// Frontmatter written while focused on such a page still has to land somewhere,
+// so resolution walks outward — the file itself (anywhere under trees/, incl.
+// references/), else the file whose source declares the subtree, i.e. the
+// enclosing file tree. The renderer resolves `style:` metas up the ancestor
+// chain (see render/index-pass.ts), so the block is styled either way.
+
+const listTreeFiles = (dir: string, out: string[] = []): string[] => {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const p = path.join(dir, entry.name);
+    if (entry.isDirectory()) listTreeFiles(p, out);
+    else if (entry.isFile() && entry.name.endsWith(".tree")) out.push(p);
+  }
+  return out;
+};
+
+const subtreeDeclRe = (id: string): RegExp =>
+  // eslint-disable-next-line security/detect-non-literal-regexp -- id is sanitizeSegment'd, then regex-escaped
+  new RegExp(String.raw`\\subtree\s*\[\s*${id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}\s*\]`);
+
+/** subtree id → declaring file; re-validated on hit, so a moved subtree re-scans. */
+const subtreeOwnerCache = new Map<string, string>();
+
+interface OwnerTree {
+  readonly abs: string;
+  /** Repo-relative path, for logs and the client toast. */
+  readonly rel: string;
+  /** True when `id` is an inline subtree and this is its enclosing file tree. */
+  readonly viaSubtree: boolean;
+}
+
+const ownerTreeFile = (id: string): OwnerTree | null => {
+  const at = (abs: string, viaSubtree: boolean): OwnerTree => ({
+    abs,
+    rel: path.posix.join("trees", path.relative(TREES_ROOT, abs).split(path.sep).join("/")),
+    viaSubtree,
+  });
+
+  const direct = path.join(TREES_ROOT, `${id}.tree`);
+  if (fs.existsSync(direct)) return at(direct, false);
+
+  const re = subtreeDeclRe(id);
+  const cached = subtreeOwnerCache.get(id);
+  if (cached && fs.existsSync(cached) && re.test(fs.readFileSync(cached, "utf8"))) return at(cached, true);
+  subtreeOwnerCache.delete(id);
+
+  const files = listTreeFiles(TREES_ROOT);
+  const nested = files.find((f) => path.basename(f) === `${id}.tree`);
+  if (nested) return at(nested, false);
+  for (const f of files) {
+    if (!re.test(fs.readFileSync(f, "utf8"))) continue;
+    subtreeOwnerCache.set(id, f);
+    return at(f, true);
+  }
+  return null;
+};
+
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/style") { next(); return; }
@@ -707,9 +813,9 @@ app.use((req, res: ServerResponse, next) => {
   const tree = sanitizeSegment(params.get("tree") ?? "");
   const styleId = (params.get("id") ?? "").trim();
   if (!tree || !styleId) { res.statusCode = 400; res.end("Missing tree or id"); return; }
-  const safeRel = toSafeRelativePath(`${tree}.tree`);
-  const abs = safeRel ? path.join(TREES_ROOT, `${tree}.tree`) : null;
-  if (!abs || !fs.existsSync(abs)) { res.statusCode = 404; res.end(`Tree trees/${tree}.tree not found`); return; }
+  if (!toSafeRelativePath(`${tree}.tree`)) { res.statusCode = 400; res.end("Bad tree"); return; }
+  const owner = ownerTreeFile(tree);
+  if (!owner) { res.statusCode = 404; res.end(`No tree file owns ${tree}`); return; }
 
   const chunks: Buffer[] = [];
   let total = 0;
@@ -723,33 +829,37 @@ app.use((req, res: ServerResponse, next) => {
     if (res.writableEnded) return;
     // Style values are a flat "k=v" grammar; strip braces defensively.
     const value = Buffer.concat(chunks).toString("utf-8").trim().replaceAll(/[{}]/g, "");
-    const lines = fs.readFileSync(abs, "utf8").split(/\r?\n/);
+    const lines = fs.readFileSync(owner.abs, "utf8").split(/\r?\n/);
     const { action } = setStyleMeta(lines, styleId, value);
-    if (action !== "noop") fs.writeFileSync(abs, lines.join("\n"));
-    console.log(`[style] ${action} style:${styleId} in trees/${tree}.tree`);
+    if (action !== "noop") fs.writeFileSync(owner.abs, lines.join("\n"));
+    console.log(`[style] ${action} style:${styleId} in ${owner.rel}${owner.viaSubtree ? ` (enclosing subtree ${tree})` : ""}`);
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ ok: true, action, id: styleId }));
+    res.end(JSON.stringify({ ok: true, action, id: styleId, file: owner.rel, viaSubtree: owner.viaSubtree }));
   });
 });
 
-// Serve the dev-only styling UI (localhost; never part of published output). It's
-// authored in strict TS (scripts/dev/style-ui.ts) and type-stripped on the fly by
-// esbuild so the browser gets plain JS.
-const STYLE_UI_PATH = path.join(PROJECT_ROOT, "scripts", "dev", "style-ui.ts");
+// Serve the dev-only browser modules (localhost; never part of published output).
+// Each is authored in strict TS under scripts/dev/ and type-stripped on the fly by
+// esbuild so the browser gets plain JS. The name is matched against an allowlist
+// rather than joined into a path, so this route can never read outside the set.
+const DEV_MODULES: ReadonlySet<string> = new Set(["style-ui", "theme-ui"]);
+const DEV_MODULE_RE = /^\/__dev\/([a-z\d-]+)\.js$/;
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
-  if (pathOnly !== "/__dev/style-ui.js") { next(); return; }
-  if (!isLoopback(req.socket.remoteAddress ?? undefined) || !fs.existsSync(STYLE_UI_PATH)) {
+  const name = DEV_MODULE_RE.exec(pathOnly)?.[1];
+  if (name === undefined || !DEV_MODULES.has(name)) { next(); return; }
+  const modulePath = path.join(PROJECT_ROOT, "scripts", "dev", `${name}.ts`);
+  if (!isLoopback(req.socket.remoteAddress ?? undefined) || !fs.existsSync(modulePath)) {
     res.statusCode = 404; res.end("Not found"); return;
   }
-  esbuild.transform(fs.readFileSync(STYLE_UI_PATH, "utf8"), { loader: "ts", target: "es2019" })
+  esbuild.transform(fs.readFileSync(modulePath, "utf8"), { loader: "ts", target: "es2019" })
     .then(({ code }) => {
       res.setHeader("Content-Type", "text/javascript; charset=utf-8");
       res.end(code);
     })
     .catch((error: unknown) => {
       res.statusCode = 500;
-      res.end(`// style-ui transform error: ${error instanceof Error ? error.message : String(error)}`);
+      res.end(`// ${name} transform error: ${error instanceof Error ? error.message : String(error)}`);
     });
 });
 

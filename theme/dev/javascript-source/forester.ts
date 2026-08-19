@@ -1,6 +1,7 @@
 import "ninja-keys";
 import "katex";
 import { initMarginComments } from "./margin-comments";
+import { initTocPopout } from "./toc-popout";
 
 import autoRenderMath from "katex/contrib/auto-render";
 import hljs from "highlight.js/lib/core";
@@ -13,6 +14,8 @@ import json from "highlight.js/lib/languages/json";
 import xml from "highlight.js/lib/languages/xml";
 import lean from "../../../highlight/lean";
 import normalizeCodeNode from "./code-whitespace";
+import { hidePopover, showPopover } from "./popover";
+import { initNotation } from "./notation";
 
 type Theme = "light" | "dark";
 type LanguageRegistration = [string, LanguageFn];
@@ -511,63 +514,39 @@ const numberCitations = (): void => {
  * Hydrate \symref preview popovers with the body of their matching \symdef.
  * Each \symref renders as <span class="symref"><a data-sym="id">name</a>
  * <span class="symref-preview"></span></span>; the matching \symdef anchor
- * has id="sym-{id}". Same-tree lookup only — cross-tree would need a registry.
+ * has id="sym-{id}". Same-tree lookup only — cross-tree symbol documentation
+ * is what \notation + notation.ts do instead.
  *
- * Also installs a viewport-clamping positioner so previews never extend past
- * the page edges (their default centered position can otherwise overflow).
+ * The popover itself now lives on <body> and is shared with \notation (see
+ * popover.ts), so the per-instance <span class="symref-preview"> the macro
+ * emits is resolved, cached, and then removed. The authoring API is unchanged.
+ *
+ * `renderMath` is required because the body is captured before KaTeX runs and
+ * injected after it: a \symdef description routinely contains #{…}, which would
+ * otherwise sit in the popover as literal `\(G\)`.
  */
-/**
- * Place the (position: fixed) preview centered below the trigger, clamped so
- * it stays fully inside the viewport. If there isn't room below, flip above.
- */
-const positionPreview = (symref: HTMLElement): void => {
-  const preview = symref.querySelector<HTMLElement>(":scope > .symref-preview");
-  if (!preview) return;
-
-  const trigger = symref.getBoundingClientRect();
-  const previewWidth = preview.offsetWidth;
-  const previewHeight = preview.offsetHeight;
-  const vw = document.documentElement.clientWidth;
-  const vh = document.documentElement.clientHeight;
-  const margin = 12;
-  const gap = 6;
-
-  // Horizontal: center on trigger, then clamp to viewport.
-  const desiredLeft = trigger.left + trigger.width / 2 - previewWidth / 2;
-  const left = Math.max(margin, Math.min(desiredLeft, vw - previewWidth - margin));
-
-  // Vertical: prefer below; flip above if not enough room.
-  const spaceBelow = vh - trigger.bottom;
-  const spaceAbove = trigger.top;
-  const top =
-    spaceBelow >= previewHeight + gap + margin || spaceBelow >= spaceAbove
-      ? trigger.bottom + gap
-      : Math.max(margin, trigger.top - previewHeight - gap);
-
-  preview.style.left = `${left}px`;
-  preview.style.top = `${top}px`;
-};
-
-const hydrateSymrefs = (): void => {
+const hydrateSymrefs = (renderMath: (el: HTMLElement) => void): void => {
   const symrefs = document.querySelectorAll<HTMLElement>(".symref");
   for (const symref of symrefs) {
-    const preview = symref.querySelector<HTMLElement>(":scope > .symref-preview");
-    if (!preview || preview.dataset.hydrated === "true") continue;
+    const slot = symref.querySelector<HTMLElement>(":scope > .symref-preview");
     const link = symref.querySelector<HTMLElement>("a[data-sym]");
     const id = link?.dataset.sym;
-    if (!id) continue;
-    const def = document.getElementById(`sym-${id}`);
-    if (def) {
-      preview.innerHTML = def.innerHTML;
-    } else {
-      preview.classList.add("symref-preview--missing");
-      preview.textContent = `unresolved: ${id}`;
-    }
-    preview.dataset.hydrated = "true";
+    if (!link || !id || symref.dataset.hydrated === "true") continue;
+    symref.dataset.hydrated = "true";
 
-    const reposition = (): void => positionPreview(symref);
-    symref.addEventListener("mouseenter", reposition);
-    symref.addEventListener("focusin", reposition);
+    const def = document.getElementById(`sym-${id}`);
+    const html = def ? def.innerHTML : `unresolved: ${id}`;
+    slot?.remove();
+
+    const open = (): void =>
+      showPopover(symref, html, {
+        ...(def ? {} : { missing: true }),
+        onContent: renderMath,
+      });
+    symref.addEventListener("mouseenter", open);
+    symref.addEventListener("focusin", open);
+    symref.addEventListener("mouseleave", () => hidePopover());
+    symref.addEventListener("focusout", () => hidePopover());
   }
 };
 
@@ -586,12 +565,13 @@ const initD3Figures = (): void => {
   import(bundleUrl).catch((error) => console.error("Failed to load d3 figures bundle", error));
 };
 
-window.addEventListener("load", () => {
-  processAllCodeBlocks();
-  hydrateSymrefs();
-  initD3Figures();
-  initMarginComments();
-  autoRenderMath(document.body, {
+/**
+ * KaTeX settings, shared by the page pass and by content injected into the
+ * popover (a symbol's documentation is itself forester content, so its summary
+ * can contain math that has to be rendered with the same macros and delimiters).
+ */
+const renderMath = (el: HTMLElement): void => {
+  autoRenderMath(el, {
     delimiters: [
       { left: "$$", right: "$$", display: true },
       { left: String.raw`\(`, right: String.raw`\)`, display: false },
@@ -602,7 +582,28 @@ window.addEventListener("load", () => {
       "\\cf": String.raw`\texttt{#1}`,
       "\\mc": String.raw`\mathcal{#1}`,
     },
+    // \htmlData only — it is how \notation marks a documented symbol. It can
+    // set nothing but data-* attributes, so it cannot inject markup or URLs;
+    // \htmlStyle/\htmlClass/\htmlId/\href stay untrusted and render as inert
+    // KaTeX error text.
+    trust: (context) => context.command === String.raw`\htmlData`,
+    // Default strict ("warn") logs "htmlExtension" once per annotated symbol.
+    // Silence that one code; keep every other strict diagnostic.
+    strict: (errorCode: string) => (errorCode === "htmlExtension" ? "ignore" : "warn"),
   });
+};
+
+window.addEventListener("load", () => {
+  processAllCodeBlocks();
+  hydrateSymrefs(renderMath);
+  initD3Figures();
+  initMarginComments();
+  initTocPopout();
+  renderMath(document.body);
+
+  // Documented symbols only exist once KaTeX has rendered — \notation's marker
+  // becomes a [data-notation] span in KaTeX's output, not in the source HTML.
+  void initNotation(getBaseUrl(), renderMath);
 
   // Number citations after math rendering
   numberCitations();

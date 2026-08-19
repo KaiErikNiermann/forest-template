@@ -1,11 +1,190 @@
+% Shims for forester macros that can reach LaTeX. A symbol macro used inside
+% \infrule{...}, \texmath{...} or \align{...} with ordinary braces IS expanded by
+% forester (only !{...} raw groups are verbatim), so whatever a symbol expands to
+% has to be legal LaTeX as well as legal KaTeX. \notation wraps its body in
+% KaTeX's \htmlData, which LaTeX has never heard of — drop the annotation and
+% keep the body. \providecommand so including this twice is harmless.
+% Same reasoning as \cf in /mathpar below.
+\def\latex-preamble/shims{
+ \startverb
+  \providecommand{\htmlData}[2]{#2}
+ \stopverb
+}
+
 \def\latex-preamble{
+ \latex-preamble/shims
  \startverb
   \usepackage{eulervm}
   \usepackage[scaled=0.92]{inconsolata}
   \usepackage{amsmath, amsthm, amsfonts}
   \usepackage{tikz, tikz-cd, mathtools, amssymb, stmaryrd}
-  \usetikzlibrary{arrows.meta, shapes, positioning, calc, decorations.pathreplacing, backgrounds, fit, matrix, spath3}
+  % Long division of one-variable polynomials: \polylongdiv{dividend}{divisor}
+  % COMPUTES the division and lays out the whole tableau, quotient and all, over
+  % the rationals. Also \polylonggcd (the Euclidean algorithm), \polyhornerscheme
+  % and \polyfactorize. One variable only, which is why polydiv follows.
+  \usepackage{polynom}
 
+% polydiv --- long-division tableaux for polynomials in one OR several variables,
+% laid out the way Cox--Little--O'Shea draw them. VERBATIM COPY of tex/polydiv.sty
+% (minus its \ProvidesPackage / \RequirePackage header, whose prerequisites
+% array+amsmath+keyval are already loaded above). It lives here rather than being
+% \usepackage'd because forester compiles each figure in a temp directory
+% (LaTeX_pipeline.ml: `Eio.Process.run ~cwd: tmp'), so a .sty in the repo is not
+% on TeX's search path. `just polydiv-check' diffs the two copies.
+%
+% Used from a tree as an ordinary \texfig raw body:
+%
+%   \texfig!{
+%     \begin{polydivision}[cols=3, divisors={\dv{xy+1}\dv{y+1}},
+%                          quotients={\q{y}\q{-1}}]
+%       \row xy^2 &      & {}+1 \\
+%       \row xy^2 & {}+y &      \\ \cut
+%       \row      & {}-y & {}+1 \\
+%       \row      & {}-y & {}-1 \\ \cutfrom{2}
+%       \row      &      & 2    \\
+%     \end{polydivision}
+%   }
+\makeatletter
+% ---------------------------------------------------------------- parameters --
+\newlength\pdcolsep   \setlength\pdcolsep{0.5em}  % between term columns
+\newlength\pdbarsep   \setlength\pdbarsep{0.45em} % delimiter <-> terms
+\newlength\pddivsep   \setlength\pddivsep{0.2em}  % divisors <-> delimiter
+\newlength\pdremsep   \setlength\pdremsep{1.8em}  % terms <-> remainder column
+\newcommand\pdarrow{\longrightarrow}
+
+% ---------------------------------------------------------------- internals ---
+\newcount\pd@cols
+\newcount\pd@ndiv
+\newcount\pd@row
+\newcount\pd@qc
+\newcount\pd@c
+\newif\ifpd@quots
+\newif\ifpd@qrow
+\def\pd@qlist{}
+\def\pd@qrowbody{}
+\def\pd@remhead{}
+
+\def\pd@storediv#1{%
+  \advance\pd@ndiv\@ne
+  \expandafter\gdef\csname pd@div\the\pd@ndiv\endcsname{#1}%
+}
+
+\define@key{pd}{cols}{\pd@cols=#1\relax}
+\define@key{pd}{divisors}{\pd@ndiv=\z@ \let\dv\pd@storediv #1}
+\define@key{pd}{quotients}{\pd@quotstrue\def\pd@qlist{#1}}
+\define@key{pd}{quotientrow}{\pd@qrowtrue\def\pd@qrowbody{#1}}
+\define@key{pd}{remainderhead}{\def\pd@remhead{#1}}
+
+% The quotient stack, `q_1 : ... / q_2 : ...'. Typeset on the spot: \q is bound
+% to a row emitter and the stored key value is simply re-run inside the array.
+\def\pd@qout#1{\global\advance\pd@qc\@ne q_{\the\pd@qc} & #1\\}
+% NB the \let must happen OUTSIDE the inner array: every alignment cell is its
+% own group, so a \let performed in the first cell is undone the moment that
+% cell's `&' is reached -- and \q is needed again in the cell after it.
+\def\pd@quotblock{%
+  \global\pd@qc=\z@ \let\q\pd@qout
+  \begin{array}{@{}r@{\,{:}\,}l@{}}
+    \pd@qlist
+  \end{array}%
+}
+
+% One row of an `array' is \arraystretch times a \strutbox tall.
+\def\pd@rowht{\dimexpr\arraystretch\ht\strutbox\relax}
+\def\pd@rowdp{\dimexpr\arraystretch\dp\strutbox\relax}
+\def\pd@rowskip{\dimexpr\pd@rowht+\pd@rowdp\relax}
+
+% A ")" spanning \pd@ndiv rows, hanging from the baseline of the row it sits in.
+% \left...\right centres the delimiter on the maths axis, so it is built
+% symmetric and then shifted; \smash keeps it from inflating the first row.
+% The maths axis, guarded: \textfont2 is \nullfont outside maths and reading
+% \fontdimen22 there is an error. The environment is always in maths, so the
+% fallback only matters if \pd@delim is ever exercised standalone.
+\def\pd@axis{\ifmmode\fontdimen22\textfont2\else\z@\fi}
+
+\def\pd@delim{%
+  \begingroup
+    % wanted above the baseline of this row, and below it (spanning ndiv rows)
+    \@tempdima=\pd@rowht
+    \@tempcnta=\pd@ndiv \advance\@tempcnta\m@ne
+    \@tempdimb=\pd@rowskip \multiply\@tempdimb\@tempcnta
+    \advance\@tempdimb\pd@rowdp
+    % symmetric half-height, and the shift that puts the centre where it belongs
+    \@tempdimc=\dimexpr(\@tempdima+\@tempdimb)/2\relax
+    \edef\pd@half{\the\@tempdimc}%
+    \@tempdimc=\dimexpr(\@tempdima-\@tempdimb)/2\relax
+    \advance\@tempdimc-\pd@axis
+    \edef\pd@shift{\the\@tempdimc}%
+    \smash{\raisebox{\pd@shift}{$\left.\vrule\@height\pd@half\@depth\pd@half\@width\z@\right)$}}%
+  \endgroup
+}
+
+% \row -- start a tableau row: emits the divisor for this row (if any) and, on
+% the first row, the delimiter. Rows past the last divisor get empty cells.
+\def\pd@rowstart{%
+  \global\advance\pd@row\@ne
+  \ifnum\pd@row>\pd@ndiv\else\csname pd@div\the\pd@row\endcsname\fi
+  & \ifnum\pd@row=\@ne\ifnum\pd@ndiv>\z@\pd@delim\fi\fi &
+}
+
+% \cut / \cutfrom{n} -- subtraction rule under the row just ended, spanning term
+% columns 1..cols resp. n..cols. The two leading columns supply the offset.
+%
+% Both MUST stay purely expandable down to \cline's \omit: after \\ TeX expands
+% tokens looking for \noalign/\omit/\cr, and stops at the first unexpandable one
+% -- at which point it starts the next row and inserts column 1's template,
+% making \omit illegal. \@ifnextchar performs an assignment (\let\@let@token),
+% so an optional argument here would fail with "Misplaced \omit"; hence two
+% names rather than \cut[n].
+\def\pd@cut{\pd@cutspan{1}{\pd@cols}}
+\def\pd@cutfrom#1{\pd@cutspan{#1}{\pd@cols}}
+\def\pd@cutto#1{\pd@cutspan{1}{#1}}
+\def\pd@cutspan#1#2{\cline{\the\numexpr#1+2\relax-\the\numexpr#2+2\relax}}
+
+% \rem{...} -- push a term into the remainder column.
+\def\pd@rem#1{& \pdarrow & #1}
+
+% The column specification: divisor, delimiter, cols term columns, then the
+% arrow and remainder columns (empty unless \rem is used).
+\def\pd@colspec{%
+  \toks@={@{}r@{\hspace{\pddivsep}}c@{\hspace{\pdbarsep}}}%
+  \pd@c=\z@
+  \@whilenum\pd@c<\pd@cols\do{%
+    \advance\pd@c\@ne
+    \ifnum\pd@c=\@ne
+      \toks@=\expandafter{\the\toks@ r}%
+    \else
+      \toks@=\expandafter{\the\toks@ @{\hspace{\pdcolsep}}r}%
+    \fi
+  }%
+  \toks@=\expandafter{\the\toks@ @{\hspace{\pdremsep}}c@{\hspace{0.5em}}l@{}}%
+  \edef\pd@spec{\the\toks@}%
+}
+
+% ------------------------------------------------------------- environment ----
+\newenvironment{polydivision}[1][]{%
+  \pd@quotsfalse \pd@qrowfalse \def\pd@remhead{}
+  \pd@cols=\z@ \pd@ndiv=\z@ \global\pd@row=\z@
+  \setkeys{pd}{#1}%
+  \ifnum\pd@cols=\z@
+    \PackageError{polydiv}{The `cols' key is required}%
+      {Say \string\begin{polydivision}[cols=<number of term columns>, ...].}%
+  \fi
+  \pd@colspec
+  \let\row\pd@rowstart \let\cut\pd@cut
+  \let\cutfrom\pd@cutfrom \let\cutto\pd@cutto \let\cutspan\pd@cutspan
+  \let\rem\pd@rem
+  \[\renewcommand\arraystretch{1.15}%
+  \expandafter\array\expandafter{\pd@spec}%
+    \ifpd@quots & & \multicolumn{\pd@cols}{@{}l@{}}{\pd@quotblock} & & \pd@remhead \\ \fi
+    \ifpd@qrow  & & \pd@qrowbody \\ \fi
+    \pd@cut%
+}{%
+  \endarray\]%
+}
+\makeatother
+  \usetikzlibrary{arrows.meta, shapes, positioning, calc, decorations.pathreplacing, backgrounds, fit, matrix, spath3, tikzmark, calligraphy}
+  \usepackage[cal=cm]{mathalpha}
+  
   % A TikZ style for curved arrows of a fixed height, due to AndréC.
   \tikzset{curve/.style={settings={#1},to path={(\tikztostart)
         .. controls ($(\tikztostart)!\pv{pos}!(\tikztotarget)!\pv{height}!270:(\tikztotarget)$)
@@ -27,6 +206,18 @@
   % TikZ arrow styles.
   \tikzset{no body/.style={/tikz/dash pattern=on 0 off 1mm}}
 
+  % Braces annotating a range of a formula. The brace decoration is drawn on the
+  % left-hand side of the direction of travel, so on a left-to-right path
+  % `brace above` needs no mirror and `brace below` does — draw both left to
+  % right and the argument is just the gap from the material being annotated.
+  % Stack several by giving each a larger gap.
+  \tikzset{
+    brace above/.style={decorate, decoration={brace, amplitude=5pt, raise=#1}, thick},
+    brace above/.default=2pt,
+    brace below/.style={decorate, decoration={brace, mirror, amplitude=5pt, raise=#1}, thick},
+    brace below/.default=2pt,
+  }
+
  \stopverb
 }
 
@@ -35,6 +226,7 @@
 }
 
 \def\latex-preamble/mathpar{
+  \latex-preamble/shims
   \startverb
   \usepackage{eulervm}
   \usepackage{mathtools}
@@ -48,6 +240,7 @@
 }
 
 \def\latex-preamble/bnf{
+  \latex-preamble/shims
   \startverb
   \usepackage{xcolor}               % color support
   \definecolor{dkgreen}{rgb}{0,0.6,0}
@@ -55,6 +248,7 @@
   \definecolor{mauve}{rgb}{0.58,0,0.82}
   \definecolor{brown}{rgb}{0.921, 0.325, 0.078}
   \definecolor{lightline}{rgb}{0.8,0.8,0.8}
+  \usepackage[cal=cm]{mathalpha}
 
   \usepackage{libertine}
   \usepackage{eulervm}
@@ -68,6 +262,7 @@
 }
 
 \def\latex-preamble/align{
+  \latex-preamble/shims
   \startverb
   \usepackage{amsmath}
   \usepackage{eulervm}
@@ -75,7 +270,27 @@
   \stopverb
 }
 
+% Pseudocode blocks (\algo in base-macros). algorithmicx's `algorithmic`
+% environment needs no float wrapper, so it is safe in a `standalone` document;
+% the `algorithm` float from the algorithms package is NOT — do not add it.
+% Input/Output rather than algpseudocode's Require/Ensure, matching the
+% pseudocode convention of Cox--Little--O'Shea.
+\def\latex-preamble/algorithm{
+  \latex-preamble/shims
+  \startverb
+  \usepackage{eulervm}
+  \usepackage[scaled=0.92]{inconsolata}
+  \usepackage{amsmath, amsfonts, amssymb, mathtools}
+  \usepackage{algorithmicx}
+  \usepackage{algpseudocode}
+  \usepackage[cal=cm]{mathalpha}
+  \renewcommand{\algorithmicrequire}{\textbf{Input:}}
+  \renewcommand{\algorithmicensure}{\textbf{Output:}}
+  \stopverb
+}
+
 \def\latex-preamble/string-diagrams{
+  \latex-preamble/shims
   \startverb
  % String-diagram specific extensions live here. Add diagram tweaks without
  % re-running the full base preamble (to avoid duplicate definitions).

@@ -401,6 +401,20 @@
     ],
     "description": "Display math mode"
   },
+  "Bold vector": {
+    "prefix": ["\\bvec", "bvec"],
+    "body": ["\\mathbf{${1:v}}"],
+    "description": "Bold vector notation"
+  },
+  "Environment": {
+    "prefix": ["\\begin", "env"],
+    "body": [
+      "\\begin{${1|align,align*,equation,equation*,gather,gather*,multline,multline*,split,flalign,flalign*,matrix,array,align,pmatrix|}}",
+      "  ${2:content}",
+      "\\end{${1}}"
+    ],
+    "description": "Math environment"
+  },
   "Math Caligraphic": {
     "prefix": ["\\mathcal", "mathcal", "mcal", "cal"],
     "body": ["\\mathcal{${1:A}}"],
@@ -446,6 +460,16 @@
     "prefix": ["\\Mcal", "Model", "Mod"],
     "body": ["\\mathcal{M}"], 
     "description": "Model (logic)"
+  },
+  "Event space" : {
+    "prefix": ["\\Fcal", "Event", "Ev"],
+    "body": ["\\mathcal{F}"], 
+    "description": "Event space (probability)"
+  },
+  "Powerset": {
+    "prefix": ["\\Pcal", "Powerset", "Pow"],
+    "body": ["\\mathcal{P}"], 
+    "description": "Powerset"
   },
   "Integral": {
     "prefix": ["\\int", "int", "integral"],

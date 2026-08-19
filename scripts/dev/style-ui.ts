@@ -11,6 +11,12 @@
  * serialized style to /__dev/style, which appends/replaces the
  * `\meta{style:<id>}{…}` frontmatter line. No body markup is touched.
  *
+ * That write triggers a rebuild, and the rebuild broadcasts a reload — so this
+ * module also owns the timing that keeps the reload from landing mid-edit: it
+ * coalesces writes per style id, publishes `window.__styleUi.busy()` for the
+ * dev script to poll before reloading, and beacons anything still queued on
+ * pagehide so no adjustment is ever lost.
+ *
  * Typechecked via scripts/dev/tsconfig.json (DOM lib); excluded from the Node
  * program in the root tsconfig.
  */
@@ -47,12 +53,94 @@ interface Overlay {
   const MIN_WIDTH = 10; // %
   const MIN_COL = 24; // px
 
+  // Interaction buffering. A write lands in the tree file, chokidar picks it up,
+  // and the dev server runs a full forester build whose "reload" broadcast would
+  // otherwise yank the page out from under a still-adjusting user. So: coalesce
+  // writes, and stay "busy" for a beat after the last interaction — the dev
+  // script polls `busy()` and holds its reload until we're actually idle.
+  const COMMIT_DEBOUNCE = 500; // ms after the last change before POSTing
+  const IDLE_GRACE = 4000; // ms of quiet before a deferred reload may fire
+  const HIDE_GRACE = 700; // ms the overlay survives after the pointer leaves
+
+  // The overlay layers *between* the prose and the site's hover popovers:
+  // clearly above the table it decorates (and above .page-controls, z-index 20),
+  // but under .symref-preview / .footnote-preview (z-index 30 in theme/style.css)
+  // so a notation or symbol-def box opened over a table is never sliced by a
+  // column handle. Both are position:fixed children of <body>, i.e. the same
+  // stacking context, so the comparison is direct. The toast keeps its own
+  // above-everything z-index — it's a status message, not part of the block.
+  const Z_OVERLAY = 25;
+
   const ALIGNS: ReadonlySet<string> = new Set(["left", "center", "right"]);
   const isAlign = (s: string): s is Align => ALIGNS.has(s);
 
+  /*
+   * Chrome. The toolbar floats over the prose, so it follows the page's theme
+   * rather than imposing a fixed dark skin: every colour is one of the site's
+   * own :root tokens, which theme/style.css re-points under
+   * :root[data-theme='dark'] — so a theme switch repaints this for free.
+   *
+   * The drag handles are deliberately NOT tokenised: their blue/purple is
+   * functional (blue = overall width, purple = a column boundary), not
+   * decorative, and it has to stay legible against arbitrary table content in
+   * both themes. They keep their inline colours.
+   */
+  const CHROME_CSS = `
+.dev-style-bar {
+  position: fixed; pointer-events: auto;
+  display: flex; gap: 4px; align-items: center;
+  padding: 4px 6px; border-radius: 7px;
+  background: var(--bg-color, #fff);
+  color: var(--text-color, #1b1b21);
+  border: 1px solid var(--code-border-color, rgba(12,23,64,.12));
+  box-shadow: 0 6px 18px var(--code-shadow-color, rgba(10,22,60,.18));
+}
+.dev-style-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 24px; height: 24px; padding: 0 5px;
+  border: 1px solid var(--code-border-color, rgba(12,23,64,.12));
+  border-radius: 4px; cursor: pointer;
+  font: 12px system-ui, sans-serif;
+  background: var(--surface-color, rgba(0,100,100,.04));
+  color: var(--text-color, #1b1b21);
+}
+.dev-style-btn:hover { background: var(--surface-hover, rgba(0,100,255,.06)); }
+.dev-style-btn:focus-visible {
+  outline: 2px solid var(--link-color, #174d8b); outline-offset: 2px;
+}
+.dev-style-btn[aria-pressed="true"] {
+  background: var(--link-color, #174d8b);
+  border-color: var(--link-color, #174d8b);
+  color: var(--bg-color, #fff);
+}
+.dev-style-width {
+  width: 46px; height: 22px; padding: 0 4px;
+  border: 1px solid var(--code-border-color, rgba(12,23,64,.12));
+  border-radius: 4px;
+  font: 12px ui-monospace, monospace;
+  background: var(--surface-color, rgba(0,100,100,.04));
+  color: var(--text-color, #1b1b21);
+}
+.dev-style-toast {
+  position: fixed; bottom: 84px; right: 12px; z-index: 100001;
+  max-width: 40ch; padding: 6px 10px; border-radius: 6px;
+  font: 12px/1.4 system-ui, sans-serif;
+  background: var(--link-color, #174d8b);
+  color: var(--bg-color, #fff);
+  box-shadow: 0 6px 20px var(--code-shadow-color, rgba(10,22,60,.18));
+  opacity: 0; transition: opacity .25s;
+}
+/* Failure stays red in both themes — it's a status, not a surface. */
+.dev-style-toast--err { background: #b91c1c; color: #fff; }
+`;
+
+  const chrome = document.createElement("style");
+  chrome.id = "__dev-style-ui";
+  chrome.textContent = CHROME_CSS;
+  document.head.append(chrome);
+
   // Per-block state, kept off the DOM (no monkey-patching of element properties).
   const stateMap = new WeakMap<HTMLElement, StyleState>();
-  const timerMap = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>();
 
   // ---- lucide-style text-align icons (left / center / right) ----------------
   const alignSvg = (lines: string): string =>
@@ -66,11 +154,7 @@ interface Overlay {
   const toast = (msg: string, ok = true): void => {
     const t = document.createElement("div");
     t.textContent = msg;
-    t.style.cssText =
-      "position:fixed;bottom:84px;right:12px;z-index:100001;max-width:40ch;padding:6px 10px;" +
-      "border-radius:6px;font:12px/1.4 system-ui,sans-serif;color:#fff;background:" +
-      (ok ? "rgba(30,64,120,.92)" : "rgba(153,27,27,.92)") +
-      ";box-shadow:0 6px 20px rgba(0,0,0,.35);opacity:0;transition:opacity .25s;";
+    t.className = ok ? "dev-style-toast" : "dev-style-toast dev-style-toast--err";
     document.body.append(t);
     requestAnimationFrame(() => { t.style.opacity = "1"; });
     setTimeout(() => { t.style.opacity = "0"; setTimeout(() => { t.remove(); }, 300); }, 2200);
@@ -163,23 +247,85 @@ interface Overlay {
     }
   };
 
-  // ---- writeback (debounced, per-block) -------------------------------------
+  // ---- writeback (debounced, coalesced, never dropped) ----------------------
+  //
+  // One pending write per style id: repeat nudges overwrite the queued body
+  // instead of stacking POSTs, and a second write for an id already in flight
+  // waits for the first to land (the server does a read-modify-write on the
+  // tree file, so overlapping writes would race). Anything still queued when
+  // the page goes away is beaconed out, so a reload can never eat a change.
+
+  interface PendingWrite {
+    readonly tree: string;
+    readonly id: string;
+    readonly body: string;
+  }
+
+  const pending = new Map<string, PendingWrite>();
+  const writeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const inFlight = new Set<string>();
+  let lastActivity = 0;
+
+  const touch = (): void => { lastActivity = Date.now(); };
+
+  // The dev server serves the forest under its `forest.toml url` path segment,
+  // which it hands us as `__devSite` (falling back to forester's default).
+  const site = (window as Window & { __devSite?: string }).__devSite ?? "notes";
+  const treeOfPage = (): string => {
+    const segments = location.pathname.split("/").filter(Boolean);
+    // /<site>/<tree>/… — the tree id is the segment right after the base.
+    return segments[0] === site ? segments[1] ?? "" : "";
+  };
+
+  const styleUrl = (w: PendingWrite): string =>
+    "/__dev/style?tree=" + encodeURIComponent(w.tree) + "&id=" + encodeURIComponent(w.id);
+
+  const send = (key: string): void => {
+    const w = pending.get(key);
+    if (!w) return;
+    // Already writing this id — leave it queued; the in-flight settle re-arms it.
+    if (inFlight.has(key)) return;
+    pending.delete(key);
+    inFlight.add(key);
+    const settle = (): void => {
+      inFlight.delete(key);
+      if (pending.has(key)) send(key);
+    };
+    void fetch(styleUrl(w), {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: w.body,
+    })
+      .then((r) => { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json() as Promise<{ action?: string; file?: string }>; })
+      .then((j) => { toast("styled → " + (j.action ?? "ok") + (j.file ? " in " + j.file : "")); })
+      .catch((error: unknown) => { toast("style write failed: " + (error instanceof Error ? error.message : String(error)), false); })
+      .finally(settle);
+  };
+
   const commit = (b: HTMLElement): void => {
-    clearTimeout(timerMap.get(b));
-    timerMap.set(b, setTimeout(() => {
-      const m = location.pathname.match(/\/notes\/([^/]+)\//);
-      const tree = m?.[1] ?? "";
-      const id = b.dataset.styleId;
-      if (!tree || !id) return;
-      void fetch("/__dev/style?tree=" + encodeURIComponent(tree) + "&id=" + encodeURIComponent(id), {
-        method: "POST",
-        headers: { "Content-Type": "text/plain" },
-        body: serialize(stateOf(b)),
-      })
-        .then((r) => { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json() as Promise<{ action?: string }>; })
-        .then((j) => { toast("styled → " + (j.action ?? "ok")); })
-        .catch((error: unknown) => { toast("style write failed: " + (error instanceof Error ? error.message : String(error)), false); });
-    }, 250));
+    touch();
+    const tree = treeOfPage();
+    const id = b.dataset.styleId;
+    if (!tree || !id) {
+      toast("can't tell which tree this page is — style not saved", false);
+      return;
+    }
+    const key = tree + "/" + id;
+    pending.set(key, { tree, id, body: serialize(stateOf(b)) });
+    clearTimeout(writeTimers.get(key));
+    writeTimers.set(key, setTimeout(() => { writeTimers.delete(key); send(key); }, COMMIT_DEBOUNCE));
+  };
+
+  /** Push every queued write out now, synchronously — for pagehide/unload. */
+  const flush = (): void => {
+    for (const t of writeTimers.values()) clearTimeout(t);
+    writeTimers.clear();
+    for (const [key, w] of pending) {
+      // sendBeacon survives unload where fetch does not; the server reads the
+      // raw body and ignores the content type it stamps on.
+      if (!navigator.sendBeacon(styleUrl(w), w.body)) send(key);
+    }
+    pending.clear();
   };
 
   // ---- overlay (toolbar + handles) ------------------------------------------
@@ -191,14 +337,47 @@ interface Overlay {
   const px = (n: number): string => Math.round(n) + "px";
   const clearOverlay = (): void => { overlay?.root.remove(); overlay = null; active = null; };
 
+  /**
+   * Run a pointer drag to completion. Listeners live on `window`, not the 6px
+   * handle, so the drag survives the pointer outrunning it (and works even if
+   * setPointerCapture is unavailable). `pointercancel` / `lostpointercapture`
+   * end the drag exactly like `pointerup` does — a cancelled drag must still
+   * commit, or the resize the user just made is silently lost.
+   */
+  const beginDrag = (
+    handle: HTMLElement,
+    e: PointerEvent,
+    onMove: (ev: PointerEvent) => void,
+    onEnd: () => void,
+  ): void => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragging = true;
+    touch();
+    try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic / unsupported */ }
+    let ended = false;
+    const move = (ev: PointerEvent): void => { touch(); onMove(ev); };
+    const end = (): void => {
+      if (ended) return;
+      ended = true;
+      dragging = false;
+      try { handle.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      handle.removeEventListener("lostpointercapture", end);
+      onEnd();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    handle.addEventListener("lostpointercapture", end);
+  };
+
   const mkBtn = (html: string, title: string): HTMLButtonElement => {
     const b = document.createElement("button");
     b.type = "button"; b.innerHTML = html; b.title = title;
-    b.style.cssText =
-      "min-width:24px;height:24px;padding:0 5px;border-radius:4px;cursor:pointer;" +
-      "display:inline-flex;align-items:center;justify-content:center;" +
-      "border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#e5e7eb;" +
-      "font:12px system-ui,sans-serif;";
+    b.className = "dev-style-btn";
     return b;
   };
 
@@ -236,34 +415,30 @@ interface Overlay {
 
   const decorate = (block: HTMLElement): void => {
     clearTimeout(hideTimer);
+    touch();
     if (active === block) return;
     clearOverlay();
     active = block;
     const st = stateOf(block);
 
     const root = document.createElement("div");
-    root.style.cssText = "position:fixed;inset:0;z-index:100000;pointer-events:none;";
+    root.style.cssText = `position:fixed;inset:0;z-index:${Z_OVERLAY};pointer-events:none;`;
 
     // toolbar ------------------------------------------------------------------
     const bar = document.createElement("div");
-    bar.style.cssText =
-      "position:fixed;pointer-events:auto;display:flex;gap:4px;align-items:center;padding:4px 6px;" +
-      "border-radius:7px;background:rgba(17,24,39,.96);border:1px solid rgba(255,255,255,.12);" +
-      "box-shadow:0 6px 18px rgba(0,0,0,.4);";
+    bar.className = "dev-style-bar";
     const bL = mkBtn(SVG_LEFT, "Align left");
     const bC = mkBtn(SVG_CENTER, "Center");
     const bR = mkBtn(SVG_RIGHT, "Align right");
     const markAlign = (): void => {
       for (const [a, btn] of ([["left", bL], ["center", bC], ["right", bR]] as const)) {
-        btn.style.background = st.align === a ? "#1e40c8" : "rgba(255,255,255,.06)";
+        btn.setAttribute("aria-pressed", st.align === a ? "true" : "false");
       }
     };
     const widthInput = document.createElement("input");
     widthInput.type = "number"; widthInput.min = "10"; widthInput.max = "100"; widthInput.title = "width %";
     widthInput.value = st.width === null ? "" : String(Math.round(st.width));
-    widthInput.style.cssText =
-      "width:46px;height:22px;padding:0 4px;border-radius:4px;border:1px solid rgba(255,255,255,.18);" +
-      "background:rgba(0,0,0,.35);color:#e5e7eb;font:12px ui-monospace,monospace;";
+    widthInput.className = "dev-style-width";
     const setAlign = (a: Align): void => { st.align = a; apply(block, st); reposition(); commit(block); markAlign(); };
     bL.addEventListener('click', () => setAlign("left"));
     bC.addEventListener('click', () => setAlign("center"));
@@ -297,8 +472,6 @@ interface Overlay {
     edge.addEventListener('mouseenter', () => { edge.style.borderRightColor = "rgba(59,130,246,.95)"; });
     edge.addEventListener('mouseleave', () => { edge.style.borderRightColor = "rgba(59,130,246,.55)"; });
     edge.addEventListener("pointerdown", (e: PointerEvent) => {
-      e.preventDefault(); dragging = true;
-      try { edge.setPointerCapture(e.pointerId); } catch { /* synthetic / unsupported */ }
       const sz = sizingEl(block);
       const container = (isTable(block) ? block.parentElement ?? block : block).getBoundingClientRect();
       const startX = e.clientX;
@@ -306,19 +479,12 @@ interface Overlay {
       // A centered block grows from both sides, so its right edge moves half as
       // fast as the width — double the delta so the right-edge handle tracks.
       const factor = st.align === "left" || st.align === "right" ? 1 : 2;
-      const move = (ev: PointerEvent): void => {
+      beginDrag(edge, e, (ev) => {
         const wpx = startWpx + (ev.clientX - startX) * factor;
         const pct = Math.max(MIN_WIDTH, Math.min(100, Math.round((wpx / container.width) * 100)));
         st.width = pct; if (isTable(block)) st.cols = null;
         widthInput.value = String(pct); apply(block, st); reposition();
-      };
-      const up = (): void => {
-        dragging = false;
-        try { edge.releasePointerCapture(e.pointerId); } catch { /* */ }
-        edge.removeEventListener("pointermove", move); edge.removeEventListener("pointerup", up);
-        commit(block);
-      };
-      edge.addEventListener("pointermove", move); edge.addEventListener("pointerup", up);
+      }, () => { commit(block); });
     });
     root.append(edge);
 
@@ -334,8 +500,6 @@ interface Overlay {
         el.addEventListener('mouseenter', () => { el.style.borderRightColor = "rgba(168,85,247,.95)"; });
         el.addEventListener('mouseleave', () => { el.style.borderRightColor = "rgba(168,85,247,.5)"; });
         el.addEventListener("pointerdown", (e: PointerEvent) => {
-          e.preventDefault(); dragging = true;
-          try { el.setPointerCapture(e.pointerId); } catch { /* */ }
           if (!st.cols) st.cols = cells.map((c) => c.getBoundingClientRect().width);
           const colsArr = st.cols;
           const startX = e.clientX;
@@ -343,17 +507,10 @@ interface Overlay {
           // Centered tables re-center as they grow, so the dragged boundary moves
           // half as fast as the column — double the delta to track it.
           const factor = st.align === "left" || st.align === "right" ? 1 : 2;
-          const move = (ev: PointerEvent): void => {
+          beginDrag(el, e, (ev) => {
             colsArr[i] = Math.max(MIN_COL, startW + (ev.clientX - startX) * factor);
             apply(block, st); reposition();
-          };
-          const up = (): void => {
-            dragging = false;
-            try { el.releasePointerCapture(e.pointerId); } catch { /* */ }
-            el.removeEventListener("pointermove", move); el.removeEventListener("pointerup", up);
-            commit(block);
-          };
-          el.addEventListener("pointermove", move); el.addEventListener("pointerup", up);
+          }, () => { commit(block); });
         });
         root.append(el);
         cols.push({ el, cell });
@@ -365,9 +522,15 @@ interface Overlay {
     reposition();
   };
 
+  /** True while the overlay owns the caret (typing a width) — never yank it. */
+  const overlayHasFocus = (): boolean => {
+    const el = document.activeElement;
+    return overlay !== null && el instanceof Element && overlay.root.contains(el);
+  };
+
   const scheduleHide = (): void => {
     clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => { if (!dragging) clearOverlay(); }, 350);
+    hideTimer = setTimeout(() => { if (!dragging && !overlayHasFocus()) clearOverlay(); }, HIDE_GRACE);
   };
 
   document.addEventListener("pointerover", (e: PointerEvent) => {
@@ -379,4 +542,36 @@ interface Overlay {
   });
   window.addEventListener("scroll", () => { if (!dragging) reposition(); }, true);
   window.addEventListener("resize", () => { if (!dragging) reposition(); });
+
+  // Escape dismisses the overlay immediately, instead of waiting out HIDE_GRACE
+  // after the pointer leaves. A drag in progress is left alone — escaping mid-drag
+  // would strand the block at a half-applied size with nothing committed. If the
+  // width field has focus we blur first, so the keypress that leaves the input and
+  // the one that closes the toolbar aren't the same one.
+  document.addEventListener("keydown", (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || dragging || !active) return;
+    if (overlayHasFocus()) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      return;
+    }
+    clearTimeout(hideTimer);
+    clearOverlay();
+  });
+
+  // A style write triggers a rebuild, whose reload would land mid-adjustment.
+  // The dev script polls this before reloading and waits until we say we're
+  // done; `flush` is its escape hatch (and ours, on unload).
+  const busy = (): boolean =>
+    dragging
+    || overlayHasFocus()
+    || pending.size > 0
+    || writeTimers.size > 0
+    || inFlight.size > 0
+    || (lastActivity !== 0 && Date.now() - lastActivity < IDLE_GRACE);
+
+  (window as Window & { __styleUi?: { busy: () => boolean; flush: () => void; notify: (m: string) => void } })
+    .__styleUi = { busy, flush, notify: (m: string) => { toast(m); } };
+
+  window.addEventListener("pagehide", flush);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 })();

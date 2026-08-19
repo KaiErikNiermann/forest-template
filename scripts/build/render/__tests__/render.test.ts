@@ -303,6 +303,37 @@ test("a style meta applies align + width + a colgroup to its table", () => {
   assert.match(html, /<colgroup><col style="width:120px;"><col style="width:80px;"><\/colgroup>/);
 });
 
+test("a style meta styles a table owned by a nested subtree", () => {
+  // The dev UI keys writes off the page URL, so the meta lands on the page's
+  // frontmatter even when the block lives in an inline \subtree — the lookup
+  // has to climb to find it.
+  const probe = renderForesterXml(doc('<fr:title text="R">R</fr:title>',
+    section("S", "Definition", table(TBL))));
+  const id = probe.match(/data-style-id="(tbl-[a-z0-9]+)"/)![1]!;
+  const html = renderForesterXml(doc(
+    `<fr:title text="R">R</fr:title><fr:meta name="style:${id}">cols=120,80</fr:meta>`,
+    section("S", "Definition", table(TBL)),
+  ));
+  assert.match(html, /<colgroup><col style="width:120px;"><col style="width:80px;"><\/colgroup>/);
+  assert.match(html, /<table[^>]*style="table-layout:fixed;width:200px;"/);
+});
+
+test("a focused subtree page picks its style off the parent in the Context section", () => {
+  // On /notes/<subtree>/ the styled block's tree IS the document root, so there
+  // is no ancestor to climb to: the file tree whose frontmatter carries the meta
+  // appears only further down, transcluded into the page's Context. The lookup
+  // falls back to any declaration in the document, so both copies get styled.
+  const probe = renderForesterXml(doc('<fr:title text="S">S</fr:title>', table(TBL)));
+  const id = probe.match(/data-style-id="(tbl-[a-z0-9]+)"/)![1]!;
+  const context =
+    `<fr:tree><fr:frontmatter><fr:title text="Parent">Parent</fr:title>` +
+    `<fr:meta name="style:${id}">cols=120,80</fr:meta></fr:frontmatter>` +
+    `<fr:mainmatter>${table(TBL)}</fr:mainmatter></fr:tree>`;
+  const html = renderForesterXml(doc('<fr:title text="S">S</fr:title>', table(TBL) + context));
+  const styled = html.match(/<colgroup><col style="width:120px;"><col style="width:80px;"><\/colgroup>/g);
+  assert.equal(styled?.length, 2);
+});
+
 test("a style meta on a figure overrides its inline embed flags", () => {
   const html = renderForesterXml(doc(
     '<fr:title text="R">R</fr:title>' +

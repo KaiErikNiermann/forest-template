@@ -6,6 +6,23 @@
 
 \def\nowrap[body]{\<html:span>[style]{white-space: nowrap}{\body}}
 
+% Mark a math symbol as documented by the tree at address \id. Wraps the symbol
+% body in KaTeX's \htmlData, so the rendered DOM carries data-notation=\id; the theme
+% turns that into the same hover popover \symref uses, fed by notation.json.
+% The attribute is data-notation, NOT data-sym — \symref already owns data-sym
+% on its anchors, and keeping them distinct stops the two features aliasing.
+% Unlike \symref this needs no call-site changes — annotate the \def once and
+% every existing use of the macro becomes hoverable.
+%
+% MUST stay above the symbol macros that call it: a \def is only visible to the
+% remainder of the file, and an unresolved control sequence inside math falls
+% through to the TeX output *silently* — a late definition ships \notation{...}
+% straight to KaTeX with no warning.
+%
+% Usage: \def\baire{\notation{009z}{\mathcal{B}\textrm{aire}}}
+%! sig \notation(id: @tree-id, body: content)
+\def\notation[id][body]{#{\htmlData{notation=\id}{\body}}}
+
 % \comment{anchored}{note} — a margin "comment" / aside (Word-style). The first
 % arg is the prose span being commented on (rendered underlined inline); the
 % second is the note, lifted into the right margin by the renderer + the
@@ -33,6 +50,10 @@
 
 \alloc\base/tex-preamble
 
+% A LaTeX figure. Write the body as a raw group — \texfig!{...} — when it is
+% ordinary LaTeX: inside !{...} a '%' comment stays a comment, and brackets,
+% '&' and '\\' are not forester grouping.
+%! sig \texfig(body: opaque)
 \def\texfig[~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -43,6 +64,9 @@
  }
 }
 
+% As \texfig, but the figure links out to its source (typically a quiver
+% permalink). \ltexfig{url}!{...} takes a raw body the same way.
+%! sig \ltexfig(url: opaque, body: opaque)
 \def\ltexfig[url][~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -54,6 +78,26 @@
     \tex{\get\base/tex-preamble}{\body{}}
    }
   }
+ }
+}
+
+% A pseudocode block, set with algorithmicx. Write the body as a raw group —
+% \algo!{...} — and use the usual \State / \While / \If / \Return markup; the
+% surrounding \begin{algorithmic}[1] (so lines are numbered, and can be cited
+% from prose) is supplied here.
+%! sig \algo(body: opaque)
+\def\algo[~body]{
+ \scope{
+  \put?\base/tex-preamble{
+   \latex-preamble/algorithm
+  }
+  \figure{\tex{\get\base/tex-preamble}{
+    \begin{minipage}{1.3\textwidth}
+      \begin{algorithmic}[1]
+        \body{}
+      \end{algorithmic}
+    \end{minipage}
+  }}
  }
 }
 
@@ -145,15 +189,16 @@
 \def\gl[x]{#{{\mathopen{}\left\langle\x\right\rangle\mathclose{}}}}
 \def\floors[x]{#{{\mathopen{}\left\lfloor\x\right\rfloor\mathclose{}}}}
 
+\def\baire{\notation{009z}{\mathcal{B}\textrm{aire}}}
 \def\Sub[arg1]{#{_{\arg1}}}
 \def\Sup[arg1]{#{^{\arg1}}}
 \def\SubSup[arg1][arg2]{#{_{\arg1}^{\arg2}}}
 \def\Sl[arg1][arg2]{#{{\arg1}\Sub{/\arg2}}}
 \def\Homs[arg1]{#{\mathbf{hom}\Sub{\arg1}}}
-\def\Hom[arg1][arg2][arg3]{#{\mathbf{hom}\Sub{\arg1}\prn{\arg2,\arg3}}}
+\def\Hom{#{\operatorname{\textrm{Hom}}}}
 \def\Ob[arg1]{#{\mathbf{ob}\Sub{\arg1}}}
 \def\Idn[arg1]{#{1\Sub{\arg1}}}
-\def\SET{#{\mathbf{Set}}}
+\def\SET{\notation{sym-set}{\mathbf{Set}}}
 \def\InvImg[arg1]{#{\arg1\Sup{*}}}
 \def\DirImg[arg1]{#{\arg1\Sub{*}}}
 \def\OpCat[arg1]{#{\arg1\Sup{\mathsf{op}}}}
@@ -176,13 +221,31 @@
 \def\iixprod[ix]{#{\big-symbol{\prod_{\brc{\ix}}}}}
 \def\neq{#{\ \mathrlap{\,/}{=}\ }}
 
+% Big disjoint union / intersection — ⨃ and its ∩ counterpart, with the dot
+% sitting INSIDE the bowl the way the real glyph draws it. KaTeX has neither
+% \bigcupdot nor U+2A03, and an accent (\dot{\bigcup}) parks the dot above the
+% symbol rather than in it, so the dot is overlaid by hand:
+%   \rlap  — draws the dot with zero advance, so the box stays exactly
+%            \bigcup's box and \limits keeps centring on the symbol;
+%   \hspace — nudges it to the horizontal centre (0.42em ≈ half the glyph);
+%   \raisebox — drops it into the bowl. \bigcap needs a higher dot than
+%            \bigcup because its enclosed region is at the top.
+% \rlap rather than mathtools' \mathrlap so this also compiles under the
+% leaner \latex-preamble/align. Works in #{…}, \align and \texmath; NOT inside
+% a \texfig!{…} raw group, which skips macro expansion — write it out there.
+% Use bare (no braces): #{\bigcupdot_{n=1}^\infty A_n}
+\def\cupdot{\mathop{\rlap{\hspace{0.15em}\raisebox{0.2em}{$\scriptstyle\bullet$}}\cup}\limits}
+\def\capdot{\mathop{\rlap{\hspace{0.55em}\raisebox{0.2em}{$\scriptstyle\bullet$}}\cap}\limits}
+\def\bigcupdot{\mathop{\rlap{\hspace{0.55em}\raisebox{0.2em}{$\scriptstyle\bullet$}}\bigcup}\limits}
+\def\bigcapdot{\mathop{\rlap{\hspace{0.55em}\raisebox{0.2em}{$\scriptstyle\bullet$}}\bigcap}\limits}
+
 \def\lam[x]{\lambda{\x}\mathpunct{.}}
 \def\inv{^{-1}}
 
 \def\Lim[arg1]{\operatorname{lim}_{\arg1}}
 \def\Colim[arg1]{\operatorname{colim}_{\arg1}}
 
-\def\C{#{\mathcal{C}}}
+\def\C{\notation{009A}{\mathbb{C}}}
 
 \def\FinPow[X]{#{\mathcal{P}\Sub{\mathit{fin}}\prn{\X}}}
 \def\Psh{#{\operatorname{Pr}}}
@@ -190,8 +253,8 @@
 \def\Tr{#{\operatorname{Tr}}}
 \def\argmax{#{\operatorname*{arg\,max}}}
 \def\argmin{#{\operatorname*{arg\,min}}}
-\def\EX{#{\mathbb{E}}}
-\def\Var{#{\operatorname{Var}}}
+\def\EX{\notation{sym-ex}{\mathbb{E}}}
+\def\Var{\notation{sym-var}{\operatorname{Var}}}
 \def\Cov{#{\operatorname{Cov}}}
 \def\Bias{#{\operatorname{Bias}}}
 \def\Corr{#{\operatorname{Corr}}}
@@ -211,12 +274,32 @@
 \def\Logis{#{\operatorname{Logistic}}}
 \def\Lap{#{\operatorname{Laplace}}}
 
-\def\N{#{\mathbb{N}}}
-\def\Q{#{\mathbb{Q}}}
-\def\Z{#{\mathbb{Z}}}
-\def\R{#{\mathbb{R}}}
+\def\N{\notation{009A}{\mathbb{N}}}
+\def\Q{\notation{009A}{\mathbb{Q}}}
+\def\Z{\notation{009A}{\mathbb{Z}}}
+\def\R{\notation{009A}{\mathbb{R}}}
 \def\F{#{\mathbb{F}}}
 \def\E{#{\mathbb{E}}}
+
+% Support and the polynomial ring, both hover-annotated against their
+% definitions in Direct Sum and Direct Product (00G0).
+\def\supp{\notation{00G9}{\operatorname{\textrm{supp}}}}
+%! sig \polyring(ring: content, var: content)
+\def\polyring[ring][var]{\notation{00GA}{\ring[\var]}}
+
+% Leading data of a polynomial with respect to a monomial order, all four
+% hover-annotated against the definition in Polynomial division (00GE).
+\def\LT{\notation{00GG}{\operatorname{\textrm{LT}}}}
+\def\LM{\notation{00GG}{\operatorname{\textrm{LM}}}}
+\def\LC{\notation{00GG}{\operatorname{\textrm{LC}}}}
+\def\multideg{\notation{00GG}{\operatorname{\textrm{multideg}}}}
+
+\def\Mod{#{\operatorname*{\textbf{Mod}}}}
+\def\Set{#{\operatorname*{\textbf{Set}}}}
+\def\End{#{\operatorname*{\textbf{End}}}}
+\def\Aut{#{\operatorname*{\textbf{Aut}}}}
+\def\Ab{#{\operatorname*{\textbf{Ab}}}}
+\def\Vect{#{\operatorname*{\textbf{Vect}}}}
 
 \def\cobs{#{\operatorname{obs}}}
 \def\csec{#{\operatorname{sec}}}
@@ -261,11 +344,36 @@
 \def\cStore{#{\texttt{Store}}}
 \def\cAtoms{#{\texttt{Atoms}}}
 
+\def\sup{#{\operatorname*{\textrm{sup}}}}
+\def\limsup{#{\operatorname*{\textrm{lim\,sup}}}}
+\def\inf{#{\operatorname*{\textrm{inf}}}}
+\def\liminf{#{\operatorname*{\textrm{lim\,inf}}}}
+\def\lim{#{\operatorname*{\textrm{lim}}}}
+\def\min{#{\operatorname*{\textrm{min}}}}
+\def\max{#{\operatorname*{\textrm{max}}}}
+\def\Im{#{\operatorname*{\textrm{Im}}}}
+\def\im{#{\operatorname*{\textrm{im}}}}
+\def\ker{#{\operatorname*{\textrm{ker}}}}
+\def\Fix{#{\operatorname*{\textrm{Fix}}}}
+\def\Cl{#{\operatorname*{\textrm{Cl}}}}
+\def\Cn{#{\operatorname*{\textrm{Cn}}}}
+\def\Pow{#{\operatorname*{\mathcal{P}}}}
+\def\Gal{#{\operatorname*{\textrm{Gal}}}}
+\def\dim{#{\operatorname*{\textrm{dim}}}}
+\def\mod{#{\operatorname*{\textrm{mod}}}}
+\def\deg{#{\operatorname*{\textrm{deg}}}}
+
+
+\def\span{#{\operatorname*{\textrm{span}}}}
+\def\ann{#{\operatorname*{\textrm{ann}}}}
+\def\conv{#{\operatorname*{\textrm{conv}}}}
+
+\def\id{#{\operatorname*{\textrm{id}}}}
 \def\linpar{#{\mathbin{\bindnasrepma}}}
 \def\bvec[arg1]{#{\mathbf{\arg1}}}
 \def\ds{#{\displaystyle}}
-\def\iid{#{\stackrel{\text{iid}}{\sim}}}
-\def\indep{#{\mathrel{\perp\mkern-9mu\perp}}}
+\def\iid{\notation{sym-iid}{\stackrel{\text{iid}}{\sim}}}
+\def\indep{\notation{sym-indep}{\mathrel{\perp\mkern-9mu\perp}}}
 \def\given{#{\,\mid\,}}
 \def\pr{#{\operatorname{P}}}
 \def\like{#{\mathcal{L}}}
@@ -321,12 +429,11 @@
 \def\embed[opts][target][caption]{\<html:figure>[class]{artifact-embed}[data-embed]{\target}[data-opts]{\opts}{\<html:figcaption>{\caption}}}
 \def\shift[arg1][arg2][arg3]{#{\uparrow^{\arg1,\arg2}_{\arg3}}}
 \def\deltaeq[arg1][arg2]{#{\delta(\arg1{=}\arg2)}}
-\def\defeq{#{\triangleq}}
-\def\po{#{\sqsubseteq}}
+\def\defeq{\notation{sym-defeq}{\triangleq}}
+\def\po{\notation{sym-po}{\sqsubseteq}}
 \def\lrbrack[arg1]{#{\llbracket \arg1 \rrbracket}}
 \def\FV[arg1]{#{\operatorname{FV}(\arg1)}}
 \def\dom[arg1]{#{\operatorname{dom}(\arg1)}}
-\def\Mod[arg1]{#{\operatorname{Mod}(\arg1)}}
 \def\cf[arg1]{#{\texttt{\arg1}}}
 
 \def\citek[uid]{\let\escape[x]{\x}[\escape{[\uid]}](\uid)}
@@ -348,15 +455,16 @@
 
 \def\symref[id][name]{\<html:span>[class]{symref}{\<html:a>[class]{symref-link}[href]{#sym-\id}[data-sym]{\id}{\name}\<html:span>[class]{symref-preview}[role]{tooltip}{}}}
 
-\xmlns:jms-indent{jonmsterling:indenting}
 
-\def\iblock[body]{
- \<jms-indent:block>{\body}
-}
+% \xmlns:jms-indent{jonmsterling:indenting}
 
-\def\irow[body]{
- \<jms-indent:row>{\body}
-}
+% \def\iblock[body]{
+%  \<jms-indent:block>{\body}
+% }
+
+% \def\irow[body]{
+%  \<jms-indent:row>{\body}
+% }
 
 \p{
   This tree defines the basic notational macros used across my forest.

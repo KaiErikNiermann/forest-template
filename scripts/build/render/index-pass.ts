@@ -62,6 +62,8 @@ export const buildIndex = (root: FrTree): RenderIndex => {
   const artifactIdMap = new Map<Artifact, string>();
   const artifactByKeyMap = new Map<FrTree, Map<string, Artifact>>();
   const stylesByTree = new Map<FrTree, Map<string, StyleSpec>>();
+  const stylesAnywhere = new Map<string, StyleSpec>(); // document-wide fallback, first declaration wins
+  const parentOf = new Map<FrTree, FrTree>();
   const commentsByTree = new Map<FrTree, Comment[]>();
   const commentSeqMap = new Map<Comment, number>();
   const commentIdMap = new Map<Comment, string>();
@@ -136,7 +138,9 @@ export const buildIndex = (root: FrTree): RenderIndex => {
     artifactByKeyMap.set(tree, byKey);
 
     // per-block visual style metas (\meta{style:<id>}{...}) for this tree
-    stylesByTree.set(tree, collectStyles(tree.frontmatter.metas));
+    const styles = collectStyles(tree.frontmatter.metas);
+    stylesByTree.set(tree, styles);
+    for (const [id, spec] of styles) if (!stylesAnywhere.has(id)) stylesAnywhere.set(id, spec);
 
     // margin comments owned by this tree (per-tree, like footnotes)
     const cmts: Comment[] = [];
@@ -160,6 +164,7 @@ export const buildIndex = (root: FrTree): RenderIndex => {
           childSegments = [...segments, matchCounter];
           numbers.set(child, childSegments.join("."));
         }
+        parentOf.set(child, tree);
         walk(child, container.length, childSegments, unnumbered, childInBackmatter);
       }
     };
@@ -179,7 +184,23 @@ export const buildIndex = (root: FrTree): RenderIndex => {
     artifactSeq: (a) => artifactSeqMap.get(a) ?? 0,
     artifactByKey: (tree, key) => artifactByKeyMap.get(tree)?.get(key),
     artifactId: (a) => artifactIdMap.get(a) ?? "",
-    styleFor: (tree, id) => stylesByTree.get(tree)?.get(id),
+    // Styles resolve up the ancestor chain: a block owned by an inline
+    // \subtree is styled from the page whose frontmatter the dev UI writes
+    // (it keys off the URL, which names the page, not the inline subtree).
+    // Ids are content hashes, so an ancestor's entry can't collide by accident.
+    //
+    // On a *focused* subtree page that chain is empty — the subtree is the
+    // document root there, and the file tree carrying the meta appears only
+    // further down, transcluded into the page's Context. So fall back to any
+    // declaration in the document: same id, same content-hashed block, and
+    // ancestors still win when both declare it.
+    styleFor: (tree, id) => {
+      for (let t: FrTree | undefined = tree; t; t = parentOf.get(t)) {
+        const spec = stylesByTree.get(t)?.get(id);
+        if (spec) return spec;
+      }
+      return stylesAnywhere.get(id);
+    },
     commentsOf: (tree) => commentsByTree.get(tree) ?? [],
     commentSeq: (c) => commentSeqMap.get(c) ?? 0,
     commentId: (c) => commentIdMap.get(c) ?? "",
