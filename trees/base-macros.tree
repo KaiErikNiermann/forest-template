@@ -19,7 +19,7 @@
 % through to the TeX output *silently* — a late definition ships \notation{...}
 % straight to KaTeX with no warning.
 %
-% Usage: \def\baire{\notation{009z}{\mathcal{B}\textrm{aire}}}
+% Usage: \def\baire{\notation{my-symbol-tree}{\mathcal{B}\textrm{aire}}}
 %! sig \notation(id: @tree-id, body: content)
 \def\notation[id][body]{#{\htmlData{notation=\id}{\body}}}
 
@@ -189,7 +189,7 @@
 \def\gl[x]{#{{\mathopen{}\left\langle\x\right\rangle\mathclose{}}}}
 \def\floors[x]{#{{\mathopen{}\left\lfloor\x\right\rfloor\mathclose{}}}}
 
-\def\baire{\notation{009z}{\mathcal{B}\textrm{aire}}}
+\def\baire{#{\mathcal{B}\textrm{aire}}}
 \def\Sub[arg1]{#{_{\arg1}}}
 \def\Sup[arg1]{#{^{\arg1}}}
 \def\SubSup[arg1][arg2]{#{_{\arg1}^{\arg2}}}
@@ -198,7 +198,7 @@
 \def\Hom{#{\operatorname{\textrm{Hom}}}}
 \def\Ob[arg1]{#{\mathbf{ob}\Sub{\arg1}}}
 \def\Idn[arg1]{#{1\Sub{\arg1}}}
-\def\SET{\notation{sym-set}{\mathbf{Set}}}
+\def\SET{#{\mathbf{Set}}}
 \def\InvImg[arg1]{#{\arg1\Sup{*}}}
 \def\DirImg[arg1]{#{\arg1\Sub{*}}}
 \def\OpCat[arg1]{#{\arg1\Sup{\mathsf{op}}}}
@@ -245,7 +245,7 @@
 \def\Lim[arg1]{\operatorname{lim}_{\arg1}}
 \def\Colim[arg1]{\operatorname{colim}_{\arg1}}
 
-\def\C{\notation{009A}{\mathbb{C}}}
+\def\C{#{\mathbb{C}}}
 
 \def\FinPow[X]{#{\mathcal{P}\Sub{\mathit{fin}}\prn{\X}}}
 \def\Psh{#{\operatorname{Pr}}}
@@ -253,8 +253,8 @@
 \def\Tr{#{\operatorname{Tr}}}
 \def\argmax{#{\operatorname*{arg\,max}}}
 \def\argmin{#{\operatorname*{arg\,min}}}
-\def\EX{\notation{sym-ex}{\mathbb{E}}}
-\def\Var{\notation{sym-var}{\operatorname{Var}}}
+\def\EX{#{\mathbb{E}}}
+\def\Var{#{\operatorname{Var}}}
 \def\Cov{#{\operatorname{Cov}}}
 \def\Bias{#{\operatorname{Bias}}}
 \def\Corr{#{\operatorname{Corr}}}
@@ -274,25 +274,23 @@
 \def\Logis{#{\operatorname{Logistic}}}
 \def\Lap{#{\operatorname{Laplace}}}
 
-\def\N{\notation{009A}{\mathbb{N}}}
-\def\Q{\notation{009A}{\mathbb{Q}}}
-\def\Z{\notation{009A}{\mathbb{Z}}}
-\def\R{\notation{009A}{\mathbb{R}}}
+\def\N{#{\mathbb{N}}}
+\def\Q{#{\mathbb{Q}}}
+\def\Z{#{\mathbb{Z}}}
+\def\R{#{\mathbb{R}}}
 \def\F{#{\mathbb{F}}}
 \def\E{#{\mathbb{E}}}
 
-% Support and the polynomial ring, both hover-annotated against their
-% definitions in Direct Sum and Direct Product (00G0).
-\def\supp{\notation{00G9}{\operatorname{\textrm{supp}}}}
+% Support and the polynomial ring.
+\def\supp{#{\operatorname{\textrm{supp}}}}
 %! sig \polyring(ring: content, var: content)
-\def\polyring[ring][var]{\notation{00GA}{\ring[\var]}}
+\def\polyring[ring][var]{#{\ring[\var]}}
 
-% Leading data of a polynomial with respect to a monomial order, all four
-% hover-annotated against the definition in Polynomial division (00GE).
-\def\LT{\notation{00GG}{\operatorname{\textrm{LT}}}}
-\def\LM{\notation{00GG}{\operatorname{\textrm{LM}}}}
-\def\LC{\notation{00GG}{\operatorname{\textrm{LC}}}}
-\def\multideg{\notation{00GG}{\operatorname{\textrm{multideg}}}}
+% Leading data of a polynomial with respect to a monomial order.
+\def\LT{#{\operatorname{\textrm{LT}}}}
+\def\LM{#{\operatorname{\textrm{LM}}}}
+\def\LC{#{\operatorname{\textrm{LC}}}}
+\def\multideg{#{\operatorname{\textrm{multideg}}}}
 
 \def\Mod{#{\operatorname*{\textbf{Mod}}}}
 \def\Set{#{\operatorname*{\textbf{Set}}}}
@@ -372,8 +370,8 @@
 \def\linpar{#{\mathbin{\bindnasrepma}}}
 \def\bvec[arg1]{#{\mathbf{\arg1}}}
 \def\ds{#{\displaystyle}}
-\def\iid{\notation{sym-iid}{\stackrel{\text{iid}}{\sim}}}
-\def\indep{\notation{sym-indep}{\mathrel{\perp\mkern-9mu\perp}}}
+\def\iid{#{\stackrel{\text{iid}}{\sim}}}
+\def\indep{#{\mathrel{\perp\mkern-9mu\perp}}}
 \def\given{#{\,\mid\,}}
 \def\pr{#{\operatorname{P}}}
 \def\like{#{\mathcal{L}}}
@@ -429,8 +427,8 @@
 \def\embed[opts][target][caption]{\<html:figure>[class]{artifact-embed}[data-embed]{\target}[data-opts]{\opts}{\<html:figcaption>{\caption}}}
 \def\shift[arg1][arg2][arg3]{#{\uparrow^{\arg1,\arg2}_{\arg3}}}
 \def\deltaeq[arg1][arg2]{#{\delta(\arg1{=}\arg2)}}
-\def\defeq{\notation{sym-defeq}{\triangleq}}
-\def\po{\notation{sym-po}{\sqsubseteq}}
+\def\defeq{#{\triangleq}}
+\def\po{#{\sqsubseteq}}
 \def\lrbrack[arg1]{#{\llbracket \arg1 \rrbracket}}
 \def\FV[arg1]{#{\operatorname{FV}(\arg1)}}
 \def\dom[arg1]{#{\operatorname{dom}(\arg1)}}
@@ -467,5 +465,5 @@
 % }
 
 \p{
-  This tree defines the basic notational macros used across my forest.
+  This tree defines the basic notational macros used across the forest.
 }
