@@ -5,7 +5,7 @@
  */
 import { h } from "hastscript";
 import type { Element } from "hast";
-import { SUN_ICON, MOON_ICON, SHARE_ICON, EYE_ICON, EYE_OFF_ICON, LIST_ICON } from "./icons";
+import { SUN_ICON, MOON_ICON, SHARE_ICON, SOURCE_ICON, EYE_ICON, EYE_OFF_ICON, LIST_ICON } from "./icons";
 
 const stylesheet = (href: string): Element => h("link", { rel: "stylesheet", href });
 const script = (src: string, attrs: Record<string, unknown> = {}): Element => h("script", { ...attrs, src });
@@ -23,7 +23,7 @@ const THEME_BOOTSTRAP = `(function(){try{var t=localStorage.getItem("forester-th
 /** Inline blocking <head> script that sets the theme on :root before first paint (anti-FOUC). */
 export const themeBootstrap = (): Element => h("script", [{ type: "text", value: THEME_BOOTSTRAP }]);
 
-export const renderHead = (baseUrl: string, titleText: string, sourcePath?: string): Element =>
+export const renderHead = (baseUrl: string, titleText: string): Element =>
   h("head", [
     // libxslt (method="html") auto-inserts this charset meta as the first child.
     h("meta", { charset: "utf-8" }),
@@ -31,7 +31,10 @@ export const renderHead = (baseUrl: string, titleText: string, sourcePath?: stri
     themeBootstrap(),
     h("meta", { name: "viewport", content: "width=device-width" }),
     h("link", { rel: "icon", type: "image/svg+xml", href: `${baseUrl}notes-icon.svg` }),
-    stylesheet(`${baseUrl}katex.min.css`),
+    // katex.min.css is not linked here: theme/css/index.css imports it into the
+    // `vendor` cascade layer so the theme's math fonts beat it without
+    // !important. A <link> cannot be put into a layer, and an unlayered sheet
+    // would beat every layered rule we have.
     stylesheet(`${baseUrl}verso-assets/verso-vars.css`),
     stylesheet(`${baseUrl}verso-assets/verso-snippet.css`),
     stylesheet(`${baseUrl}verso-assets/-verso-data/tippy-border.css`),
@@ -40,7 +43,6 @@ export const renderHead = (baseUrl: string, titleText: string, sourcePath?: stri
     script(`${baseUrl}verso-assets/-verso-data/tippy-bundle.umd.min.js`),
     script(`${baseUrl}verso-assets/marked.min.js`),
     script(`${baseUrl}verso-assets/verso-snippet-init.js`, { defer: true }),
-    h("script", { type: "text/javascript" }, sourcePath ? [{ type: "text", value: `window.sourcePath = '${sourcePath}'` }] : []),
     h("script", { type: "module", src: `${baseUrl}forester.js` }),
     h("title", [{ type: "text", value: titleText }]),
   ]);
@@ -99,5 +101,30 @@ export const shareButton = (baseUrl: string, displayUri: string): Element =>
       "aria-label": "Open this note in the graph view",
     },
     [SHARE_ICON],
+  );
+
+/**
+ * "Open this tree's source" — the sibling of shareButton, and deliberately
+ * emitted with NO href.
+ *
+ * Where the source lives depends on who is looking: a reader on the published
+ * site wants the file on the code host, and the author on localhost wants their
+ * editor at the exact line. Both are composed by source-links.ts from
+ * `output/notes/source-map.json` once the page loads, which is also what keeps
+ * line numbers out of 875 HTML files (see stages/source-map.ts for why baking
+ * them in cannot stay correct). Until that runs the button has no href, and CSS
+ * hides it — so a page whose registry is missing shows nothing rather than a
+ * dead affordance.
+ */
+export const sourceButton = (displayUri: string): Element =>
+  h(
+    "a",
+    {
+      class: "source-button",
+      "data-source-uri": displayUri,
+      title: "Open this tree's source",
+      "aria-label": "Open this tree's source",
+    },
+    [SOURCE_ICON],
   );
 

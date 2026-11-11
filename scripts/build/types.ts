@@ -17,13 +17,18 @@ export type StageName =
   | "inline-verso"
   | "inline-assets"
   | "bundle-js"
+  | "bundle-css"
   | "theme-sync"
   | "publish"
   | "graph-vendor"
   | "graph-data"
   | "graph-page"
   | "d3-figures"
-  | "notation-registry";
+  | "notation-registry"
+  | "source-map"
+  | "katex-check"
+  | "macro-check"
+  | "math-layout";
 
 export const ALL_STAGE_NAMES: readonly StageName[] = [
   "verso",
@@ -32,6 +37,7 @@ export const ALL_STAGE_NAMES: readonly StageName[] = [
   "inline-verso",
   "inline-assets",
   "bundle-js",
+  "bundle-css",
   "theme-sync",
   "publish",
   "graph-vendor",
@@ -39,6 +45,10 @@ export const ALL_STAGE_NAMES: readonly StageName[] = [
   "graph-page",
   "d3-figures",
   "notation-registry",
+  "source-map",
+  "katex-check",
+  "macro-check",
+  "math-layout",
 ] as const;
 
 export type Stage<N extends StageName = StageName> = Readonly<{
@@ -49,6 +59,12 @@ export type Stage<N extends StageName = StageName> = Readonly<{
   run: (ctx: StageContext) => Promise<void>;
   /** Optional override: return a cache key instead of hashing inputs. */
   cacheKey?: (ctx: StageContext) => Promise<string>;
+  /**
+   * Never scheduled by the watcher — run it explicitly with `--only <name>`.
+   * For advisory checks too slow to sit in an edit→rebuild loop, where the
+   * cost is paid per rebuild but the answer is only wanted before a push.
+   */
+  manualOnly?: boolean;
 }>;
 
 export type ExecOpts = Readonly<{
@@ -98,7 +114,8 @@ export type StageOutcome =
 export type SkipReason =
   | { kind: "no-inputs" }
   | { kind: "upstream-failed"; upstream: StageName }
-  | { kind: "not-in-only-filter" };
+  | { kind: "not-in-only-filter" }
+  | { kind: "manual-only" };
 
 export type FileEvent =
   | { kind: "add"; path: string }
@@ -109,6 +126,13 @@ export type RunOptions = Readonly<{
   watch?: boolean;
   dryRun?: boolean;
   only?: readonly StageName[];
+  /**
+   * Skip stages marked `manualOnly` unless `only` names them explicitly. This is
+   * the default for every path — CLI, dev server and watch alike — so a save
+   * never pays for a check whose answer is only wanted before a push. Opt in
+   * with `--with-manual`.
+   */
+  skipManual?: boolean;
   verbose?: boolean;
   onProgress?: (outcome: StageOutcome) => void;
   onWatchTick?: (eventsFlushed: number) => void;
@@ -117,4 +141,6 @@ export type RunOptions = Readonly<{
 export type RunResult = Readonly<{
   outcomes: readonly StageOutcome[];
   failed: number;
+  /** Ctrl-C reached the run; stages were unwound rather than completed. */
+  interrupted: boolean;
 }>;

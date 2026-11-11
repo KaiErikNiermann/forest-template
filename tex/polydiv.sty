@@ -1,0 +1,182 @@
+%% polydiv.sty
+%% Long-division tableaux for polynomials in one OR several variables, laid out
+%% the way Cox--Little--O'Shea draw them: the divisors stacked at the left behind
+%% one tall delimiter, the quotients above, an optional remainder column at the
+%% right, and subtraction rules that span only the columns being subtracted.
+%%
+%% Unlike `polynom' this package computes nothing -- you supply the rows. That is
+%% the point: multivariate division depends on a monomial order and on the order
+%% of the divisors, so the interesting content is the trace, not the arithmetic.
+%%
+%%   \begin{polydivision}[cols=3, divisors={\dv{xy+1}\dv{y+1}},
+%%                        quotients={\q{y}\q{-1}}]
+%%     \row xy^2 &      & {}+1 \\
+%%     \row xy^2 & {}+y &      \\ \cut
+%%     \row      & {}-y & {}+1 \\
+%%     \row      & {}-y & {}-1 \\ \cutfrom{2}
+%%     \row      &      & 2    \\
+%%   \end{polydivision}
+%%
+%% Keys (all optional but `cols'):
+%%   cols=<n>            number of monomial columns.  REQUIRED.
+%%   divisors={\dv{..}..} stacked at the left; \row places them on rows 1..k and
+%%                       sizes the delimiter to k rows.
+%%   quotients={\q{..}..} the labelled stack q_1 : .. / q_2 : .. above the rule.
+%%   quotientrow={..&..} instead of the stack: a column-aligned row of quotient
+%%                       terms, i.e. the classic one-variable picture.
+%%   remainderhead={r}   header for the remainder column.
+%%
+%% Inside the environment:
+%%   \row                start a row (supplies the divisor + delimiter cells).
+%%   \cut                subtraction rule under the row just ended, full width.
+%%   \cutfrom{n} \cutto{n} \cutspan{a}{b}   ... narrower spans.  All four go
+%%                       AFTER the row's \\, exactly where \hline would.
+%%   \rem{term}          end a row by pushing a term to the remainder column.
+%%
+%% Spacing knobs: \pdcolsep \pdbarsep \pddivsep \pdremsep, and \pdarrow.
+%%
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{polydiv}[2026/08/18 v0.1 polynomial long-division tableaux]
+
+\RequirePackage{array}
+\RequirePackage{amsmath}
+\RequirePackage{keyval}
+
+% ---------------------------------------------------------------- parameters --
+\newlength\pdcolsep   \setlength\pdcolsep{0.5em}  % between term columns
+\newlength\pdbarsep   \setlength\pdbarsep{0.45em} % delimiter <-> terms
+\newlength\pddivsep   \setlength\pddivsep{0.2em}  % divisors <-> delimiter
+\newlength\pdremsep   \setlength\pdremsep{1.8em}  % terms <-> remainder column
+\newcommand\pdarrow{\longrightarrow}
+
+% ---------------------------------------------------------------- internals ---
+\newcount\pd@cols
+\newcount\pd@ndiv
+\newcount\pd@row
+\newcount\pd@qc
+\newcount\pd@c
+\newif\ifpd@quots
+\newif\ifpd@qrow
+\def\pd@qlist{}
+\def\pd@qrowbody{}
+\def\pd@remhead{}
+
+\def\pd@storediv#1{%
+  \advance\pd@ndiv\@ne
+  \expandafter\gdef\csname pd@div\the\pd@ndiv\endcsname{#1}%
+}
+
+\define@key{pd}{cols}{\pd@cols=#1\relax}
+\define@key{pd}{divisors}{\pd@ndiv=\z@ \let\dv\pd@storediv #1}
+\define@key{pd}{quotients}{\pd@quotstrue\def\pd@qlist{#1}}
+\define@key{pd}{quotientrow}{\pd@qrowtrue\def\pd@qrowbody{#1}}
+\define@key{pd}{remainderhead}{\def\pd@remhead{#1}}
+
+% The quotient stack, `q_1 : ... / q_2 : ...'. Typeset on the spot: \q is bound
+% to a row emitter and the stored key value is simply re-run inside the array.
+\def\pd@qout#1{\global\advance\pd@qc\@ne q_{\the\pd@qc} & #1\\}
+% NB the \let must happen OUTSIDE the inner array: every alignment cell is its
+% own group, so a \let performed in the first cell is undone the moment that
+% cell's `&' is reached -- and \q is needed again in the cell after it.
+\def\pd@quotblock{%
+  \global\pd@qc=\z@ \let\q\pd@qout
+  \begin{array}{@{}r@{\,{:}\,}l@{}}
+    \pd@qlist
+  \end{array}%
+}
+
+% One row of an `array' is \arraystretch times a \strutbox tall.
+\def\pd@rowht{\dimexpr\arraystretch\ht\strutbox\relax}
+\def\pd@rowdp{\dimexpr\arraystretch\dp\strutbox\relax}
+\def\pd@rowskip{\dimexpr\pd@rowht+\pd@rowdp\relax}
+
+% A ")" spanning \pd@ndiv rows, hanging from the baseline of the row it sits in.
+% \left...\right centres the delimiter on the maths axis, so it is built
+% symmetric and then shifted; \smash keeps it from inflating the first row.
+% The maths axis, guarded: \textfont2 is \nullfont outside maths and reading
+% \fontdimen22 there is an error. The environment is always in maths, so the
+% fallback only matters if \pd@delim is ever exercised standalone.
+\def\pd@axis{\ifmmode\fontdimen22\textfont2\else\z@\fi}
+
+\def\pd@delim{%
+  \begingroup
+    % wanted above the baseline of this row, and below it (spanning ndiv rows)
+    \@tempdima=\pd@rowht
+    \@tempcnta=\pd@ndiv \advance\@tempcnta\m@ne
+    \@tempdimb=\pd@rowskip \multiply\@tempdimb\@tempcnta
+    \advance\@tempdimb\pd@rowdp
+    % symmetric half-height, and the shift that puts the centre where it belongs
+    \@tempdimc=\dimexpr(\@tempdima+\@tempdimb)/2\relax
+    \edef\pd@half{\the\@tempdimc}%
+    \@tempdimc=\dimexpr(\@tempdima-\@tempdimb)/2\relax
+    \advance\@tempdimc-\pd@axis
+    \edef\pd@shift{\the\@tempdimc}%
+    \smash{\raisebox{\pd@shift}{$\left.\vrule\@height\pd@half\@depth\pd@half\@width\z@\right)$}}%
+  \endgroup
+}
+
+% \row -- start a tableau row: emits the divisor for this row (if any) and, on
+% the first row, the delimiter. Rows past the last divisor get empty cells.
+\def\pd@rowstart{%
+  \global\advance\pd@row\@ne
+  \ifnum\pd@row>\pd@ndiv\else\csname pd@div\the\pd@row\endcsname\fi
+  & \ifnum\pd@row=\@ne\ifnum\pd@ndiv>\z@\pd@delim\fi\fi &
+}
+
+% \cut / \cutfrom{n} -- subtraction rule under the row just ended, spanning term
+% columns 1..cols resp. n..cols. The two leading columns supply the offset.
+%
+% Both MUST stay purely expandable down to \cline's \omit: after \\ TeX expands
+% tokens looking for \noalign/\omit/\cr, and stops at the first unexpandable one
+% -- at which point it starts the next row and inserts column 1's template,
+% making \omit illegal. \@ifnextchar performs an assignment (\let\@let@token),
+% so an optional argument here would fail with "Misplaced \omit"; hence two
+% names rather than \cut[n].
+\def\pd@cut{\pd@cutspan{1}{\pd@cols}}
+\def\pd@cutfrom#1{\pd@cutspan{#1}{\pd@cols}}
+\def\pd@cutto#1{\pd@cutspan{1}{#1}}
+\def\pd@cutspan#1#2{\cline{\the\numexpr#1+2\relax-\the\numexpr#2+2\relax}}
+
+% \rem{...} -- push a term into the remainder column.
+\def\pd@rem#1{& \pdarrow & #1}
+
+% The column specification: divisor, delimiter, cols term columns, then the
+% arrow and remainder columns (empty unless \rem is used).
+\def\pd@colspec{%
+  \toks@={@{}r@{\hspace{\pddivsep}}c@{\hspace{\pdbarsep}}}%
+  \pd@c=\z@
+  \@whilenum\pd@c<\pd@cols\do{%
+    \advance\pd@c\@ne
+    \ifnum\pd@c=\@ne
+      \toks@=\expandafter{\the\toks@ r}%
+    \else
+      \toks@=\expandafter{\the\toks@ @{\hspace{\pdcolsep}}r}%
+    \fi
+  }%
+  \toks@=\expandafter{\the\toks@ @{\hspace{\pdremsep}}c@{\hspace{0.5em}}l@{}}%
+  \edef\pd@spec{\the\toks@}%
+}
+
+% ------------------------------------------------------------- environment ----
+\newenvironment{polydivision}[1][]{%
+  \pd@quotsfalse \pd@qrowfalse \def\pd@remhead{}
+  \pd@cols=\z@ \pd@ndiv=\z@ \global\pd@row=\z@
+  \setkeys{pd}{#1}%
+  \ifnum\pd@cols=\z@
+    \PackageError{polydiv}{The `cols' key is required}%
+      {Say \string\begin{polydivision}[cols=<number of term columns>, ...].}%
+  \fi
+  \pd@colspec
+  \let\row\pd@rowstart \let\cut\pd@cut
+  \let\cutfrom\pd@cutfrom \let\cutto\pd@cutto \let\cutspan\pd@cutspan
+  \let\rem\pd@rem
+  \[\renewcommand\arraystretch{1.15}%
+  \expandafter\array\expandafter{\pd@spec}%
+    \ifpd@quots & & \multicolumn{\pd@cols}{@{}l@{}}{\pd@quotblock} & & \pd@remhead \\ \fi
+    \ifpd@qrow  & & \pd@qrowbody \\ \fi
+    \pd@cut%
+}{%
+  \endarray\]%
+}
+
+\endinput

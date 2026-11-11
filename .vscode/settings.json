@@ -14,6 +14,7 @@
   "forester.path": "forester",
   "forester.languageTool.enable": true,
   "forester.languageTool.language": "en",
+  "languageCheck.core.binaryPath": "/home/appulsauce/Projects/vscode-extensions/lang-check/rust-core/target/release/language-check-server",
   "forester.graphView.excludedNodes": [
     "base-macros"
   ],

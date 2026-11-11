@@ -1,0 +1,44 @@
+/*
+ * The page frame: the two-column grid above 1000px, a single column below,
+ * and the article/nav placement inside it.
+ */
+
+@media only screen and (max-width: 1000px) {
+  body {
+    margin-block-start: 1em;
+    margin-inline-start: .5em;
+    margin-inline-end: .5em;
+    transition: ease all .2s;
+  }
+
+  #grid-wrapper>nav {
+    display: grid;
+    transition: ease all .2s;
+  }
+}
+
+@media only screen and (min-width: 1000px) {
+  body {
+    margin-block-start: 2em;
+    margin-inline-start: 2em;
+    transition: ease all .2s;
+  }
+
+  #grid-wrapper {
+    display: grid;
+    grid-template-columns: var(--article-column-w, 90ex);
+  }
+}
+
+body>header {
+  margin-block-end: 2em;
+}
+
+#grid-wrapper>article {
+  max-inline-size: var(--article-column-w, 90ex);
+  grid-column: 1;
+}
+
+#grid-wrapper>nav {
+  grid-column: 2;
+}

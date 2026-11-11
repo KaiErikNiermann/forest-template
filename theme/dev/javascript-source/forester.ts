@@ -2,6 +2,7 @@ import "ninja-keys";
 import "katex";
 import { initMarginComments } from "./margin-comments";
 import { initTocPopout } from "./toc-popout";
+import { initFootnotes } from "./footnotes";
 
 import autoRenderMath from "katex/contrib/auto-render";
 import hljs from "highlight.js/lib/core";
@@ -16,6 +17,14 @@ import lean from "../../../highlight/lean";
 import normalizeCodeNode from "./code-whitespace";
 import { hidePopover, showPopover } from "./popover";
 import { initNotation } from "./notation";
+import { initSourceLinks } from "./source-links";
+import {
+  KATEX_MACROS,
+  MATH_DELIMITERS,
+  MATH_IGNORED_TAGS,
+  katexStrict,
+  katexTrust,
+} from "./katex-config";
 
 type Theme = "light" | "dark";
 type LanguageRegistration = [string, LanguageFn];
@@ -38,15 +47,9 @@ interface NinjaActionItem {
 }
 
 // The <ninja-keys> custom element (from the "ninja-keys" package); we only assign
-// its `data`. Plus the source-path the page shell injects on `window` for the
-// "open in editor" command palette action.
+// its `data`.
 interface NinjaKeysElement extends HTMLElement {
   data: NinjaActionItem[];
-}
-declare global {
-  interface Window {
-    sourcePath?: string;
-  }
 }
 
 const REGISTERED_LANGS: LanguageRegistration[] = [
@@ -423,21 +426,7 @@ const getBaseUrl = (): string => {
   return base.endsWith("/") ? base : `${base}/`;
 };
 
-const CONTAINER_ROOT = "/workspaces/uni/random/notes" as const;
-const VSCODE_REMOTE_PREFIX =
-  "vscode://vscode-remote/dev-container+2f776f726b7370616365732f756e692f72616e646f6d2f6e6f746573";
-
 const getForestJsonUrl = (): string => `${getBaseUrl()}forest.json`;
-
-const getEditorUri = (path?: string | null): string | null => {
-  if (!path) {
-    return null;
-  }
-  if (path.startsWith(CONTAINER_ROOT)) {
-    return `${VSCODE_REMOTE_PREFIX}${path}`;
-  }
-  return `vscode://file${path}`;
-};
 
 const applyTheme = (theme: Theme): void => {
   // Carrier lives on <html> (:root) — matches the anti-FOUC <head> bootstrap and the
@@ -572,25 +561,59 @@ const initD3Figures = (): void => {
  */
 const renderMath = (el: HTMLElement): void => {
   autoRenderMath(el, {
-    delimiters: [
-      { left: "$$", right: "$$", display: true },
-      { left: String.raw`\(`, right: String.raw`\)`, display: false },
-      { left: String.raw`\[`, right: String.raw`\]`, display: true },
-    ],
-    ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code", "option"],
-    macros: {
-      "\\cf": String.raw`\texttt{#1}`,
-      "\\mc": String.raw`\mathcal{#1}`,
-    },
-    // \htmlData only — it is how \notation marks a documented symbol. It can
-    // set nothing but data-* attributes, so it cannot inject markup or URLs;
-    // \htmlStyle/\htmlClass/\htmlId/\href stay untrusted and render as inert
-    // KaTeX error text.
-    trust: (context) => context.command === String.raw`\htmlData`,
-    // Default strict ("warn") logs "htmlExtension" once per annotated symbol.
-    // Silence that one code; keep every other strict diagnostic.
-    strict: (errorCode: string) => (errorCode === "htmlExtension" ? "ignore" : "warn"),
+    delimiters: [...MATH_DELIMITERS],
+    ignoredTags: [...MATH_IGNORED_TAGS],
+    macros: { ...KATEX_MACROS },
+    trust: katexTrust,
+    strict: katexStrict,
+    errorCallback: recordMathFailure,
   });
+};
+
+/**
+ * auto-render's failure path drops the raw TeX into the page as plain text and
+ * calls this — by default `console.error`, one line per failure, which is easy
+ * to scroll past. Collect instead, so the load handler can report the whole set
+ * at once and `scripts/build/stages/katex-check.ts` has a runtime counterpart.
+ */
+interface MathFailure {
+  readonly tex: string;
+  readonly message: string;
+}
+
+const mathFailures: MathFailure[] = [];
+
+const recordMathFailure = (message: string, error: unknown): void => {
+  const tex = /Failed to parse `([\s\S]*)` with $/.exec(message)?.[1] ?? message;
+  mathFailures.push({
+    tex,
+    message: error instanceof Error ? error.message : String(error),
+  });
+};
+
+/**
+ * Report once, after every renderMath pass the load handler triggers. A badge is
+ * shown only on localhost: on the published site the console group is enough,
+ * and a floating box over the content would be worse than the bug it reports.
+ */
+const reportMathFailures = (): void => {
+  if (mathFailures.length === 0) return;
+  const w = window as Window & { __katexFailures?: readonly MathFailure[] };
+  w.__katexFailures = [...mathFailures];
+
+  console.group(`KaTeX: ${mathFailures.length} formula(s) failed to render on this page`);
+  for (const { tex, message } of mathFailures) console.error(`${message}\n  in: ${tex}`);
+  console.groupEnd();
+
+  if (globalThis.location.hostname !== "localhost" && globalThis.location.hostname !== "127.0.0.1") {
+    return;
+  }
+  const badge = document.createElement("div");
+  badge.className = "katex-failure-badge";
+  badge.textContent = `${mathFailures.length} math error${mathFailures.length === 1 ? "" : "s"}`;
+  badge.title = mathFailures.map((f) => `${f.message}\n  in: ${f.tex}`).join("\n\n");
+  badge.addEventListener("click", () => badge.remove());
+  document.body.append(badge);
 };
 
 window.addEventListener("load", () => {
@@ -599,14 +622,22 @@ window.addEventListener("load", () => {
   initD3Figures();
   initMarginComments();
   initTocPopout();
+  initFootnotes();
   renderMath(document.body);
 
   // Documented symbols only exist once KaTeX has rendered — \notation's marker
   // becomes a [data-notation] span in KaTeX's output, not in the source HTML.
   void initNotation(getBaseUrl(), renderMath);
 
+  // Give each header's source button its href (editor on localhost, code host
+  // otherwise). Independent of KaTeX; the buttons are in the rendered HTML.
+  void initSourceLinks(getBaseUrl());
+
   // Number citations after math rendering
   numberCitations();
+
+  // Every renderMath pass above has run, so the failure set is complete.
+  reportMathFailures();
 
   const themeToggle = document.getElementById("theme-toggle");
   let prefersDark: MediaQueryList | null;
@@ -701,16 +732,21 @@ const initializeNinjaKeys = (): void => {
       const bookmarkIcon =
         '<svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 -960 960 960" width="20"><path d="M120-40v-700q0-24 18-42t42-18h480q24 0 42.5 18t18.5 42v700L420-167 120-40Zm60-91 240-103 240 103v-609H180v609Zm600 1v-730H233v-60h547q24 0 42 18t18 42v730h-60ZM180-740h480-480Z"/></svg>';
 
-      const editUri = getEditorUri(window.sourcePath);
-      if (editUri) {
+      // The root tree's own source button is the first on the page, and
+      // source-links.ts has already resolved its href to whichever target
+      // applies (editor on localhost, code host otherwise). Read it at
+      // invocation time rather than now: both hydrations are async, and by the
+      // time anyone presses the hotkey the buttons are wired.
+      if (document.querySelector("a.source-button")) {
         items.push({
           id: "edit",
-          title: "Edit current tree in Visual Studio Code",
+          title: "Open this tree's source",
           section: "Commands",
           hotkey: "cmd+e",
           icon: editIcon,
           handler: () => {
-            window.location.href = editUri;
+            const href = document.querySelector<HTMLAnchorElement>("a.source-button[href]")?.href;
+            if (href) window.location.href = href;
           },
         });
       }

@@ -1,0 +1,47 @@
+/*
+ * Prose marks, rules, and list markers including the nested ordered-list
+ * numbering.
+ */
+
+mark {
+  background-color: var(--mark-color);
+}
+
+hr {
+  margin-block-start: 1.4rem;
+  margin-block-end: 1.4rem;
+  background-color: var(--hr-color);
+  border: 0 none;
+  inline-size: 100%;
+  block-size: 2px;
+  border-radius: var(--radius-pill); /* rounded caps */
+}
+
+ul,
+ol {
+  padding-block-end: .5em;
+  color: var(--text-color);
+}
+
+/* Reduce left margin for nested lists */
+li > ul,
+li > ol {
+  padding-inline-start: 1.2em;
+  margin-inline-start: 0;
+}
+
+li::marker {
+  color: var(--muted-color);
+}
+
+ol {
+ list-style-type: decimal;
+}
+
+ol li ol {
+ list-style-type: lower-alpha;
+}
+
+ol li ol li ol {
+ list-style-type: lower-roman;
+}

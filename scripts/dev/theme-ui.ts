@@ -3,9 +3,16 @@
  *
  * Served — type-stripped by esbuild — at /__dev/theme-ui.js by the dev server
  * (server.ts), injected only on localhost; never part of the published output.
- * A collapsed pill in the bottom-left corner that opens a panel of whole-page
- * theme options. Today that is one option (content alignment); the point of the
- * `OPTIONS` table below is that the second one is a literal, not new code.
+ * A button in the page's own top-right control cluster (`.page-controls`, next
+ * to the theme toggle) that drops a panel of whole-page theme options. Today
+ * that is one option (content alignment); the point of the `OPTIONS` table below
+ * is that the second one is a literal, not new code.
+ *
+ * It joins the site's cluster rather than floating in a corner of its own: a
+ * dev-only control that looks like page chrome reads as part of the page, and
+ * one fewer free-floating pill is one fewer thing to misread as published UI.
+ * `.page-control` is reused verbatim, so the button inherits the theme's size,
+ * border, hover and focus treatment for free.
  *
  * Each option is "an attribute on <html> plus a localStorage key". Nothing is
  * written back to the forest — unlike the table/figure styling UI (style-ui.ts),
@@ -90,7 +97,7 @@ interface ThemeOption {
      its space and the article slides left, rather than being clipped by the
      body's overflow-x: clip. */
   :root[data-layout="centered"] #grid-wrapper {
-    grid-template-columns: minmax(2em, 1fr) 90ex 1fr;
+    grid-template-columns: minmax(2em, 1fr) var(--article-column-w, 90ex) 1fr;
   }
 
   /* What gets centred is the 90ex TRACK, not the article box inside it — the
@@ -107,7 +114,9 @@ interface ThemeOption {
   :root[data-layout="centered"] #grid-wrapper > nav { grid-column: 3; }
 
   /* Keep the «Home header flush with the article's left edge. */
-  :root[data-layout="centered"] body > header { margin-left: max(2em, calc(50% - 45ex)); }
+  :root[data-layout="centered"] body > header {
+    margin-left: max(2em, calc(50% - var(--article-column-w, 90ex) / 2));
+  }
 }
 `;
 
@@ -120,21 +129,27 @@ interface ThemeOption {
    * they follow along too.
    */
   const CHROME_CSS = `
+/* The panel hangs under the control cluster (top 1rem + a 2.5rem control + the
+   cluster's own 0.5rem gap), right-aligned with it. It outranks .page-controls
+   (z-index 20) and the theme's hover popovers (30): a menu the user just opened
+   is the thing they are looking at. */
 #__dev-theme-ui-root {
-  position: fixed; bottom: 12px; left: 12px; z-index: 99999;
-  display: flex; flex-direction: column; align-items: flex-start;
-  font-family: system-ui, sans-serif;
-}
-#__dev-theme-ui-root .dev-panel {
+  position: fixed; top: calc(1rem + 2.5rem + 0.5rem); right: 1rem; z-index: 99999;
   display: none; flex-direction: column; gap: 8px;
-  margin-bottom: 8px; padding: 8px 10px;
+  padding: 9px 11px 10px;
   border: 1px solid var(--code-border-color, rgba(12,23,64,.12));
   border-radius: 7px;
   background: var(--bg-color, #fff);
   color: var(--text-color, #1b1b21);
   box-shadow: 0 6px 18px var(--code-shadow-color, rgba(10,22,60,.18));
+  font-family: system-ui, sans-serif;
 }
-#__dev-theme-ui-root[data-open="true"] .dev-panel { display: flex; }
+#__dev-theme-ui-root[data-open="true"] { display: flex; }
+/* Names the surface, so an option row is never mistaken for published chrome. */
+#__dev-theme-ui-root .dev-head {
+  font-size: 9px; letter-spacing: .09em; text-transform: uppercase;
+  color: var(--muted-color, #555);
+}
 #__dev-theme-ui-root .dev-row { display: flex; align-items: center; gap: 8px; }
 #__dev-theme-ui-root .dev-row-label {
   min-width: 64px; font-size: 11px;
@@ -161,13 +176,12 @@ interface ThemeOption {
   border-color: var(--link-color, #174d8b);
   color: var(--bg-color, #fff);
 }
-/* The collapsed pill: flat, no drop shadow — it sits over prose. */
-#__dev-theme-ui-root .dev-toggle {
-  height: 28px;
-  background: var(--bg-color, #fff);
-  box-shadow: none;
+/* The trigger is a .page-control, so it needs no box of its own — only a way to
+   say "the panel below is mine", borrowing the theme's dashed hover language. */
+.page-control.dev-toggle[aria-expanded="true"] {
+  border: 1px dashed var(--link-color);
+  color: var(--link-color);
 }
-#__dev-theme-ui-root .dev-toggle:hover { background: var(--surface-hover, rgba(0,100,255,.06)); }
 `;
 
   // ---- persistence -----------------------------------------------------------
@@ -211,7 +225,11 @@ interface ThemeOption {
   };
 
   const panel = document.createElement("div");
-  panel.className = "dev-panel";
+  panel.id = "__dev-theme-ui-root";
+  const head = document.createElement("span");
+  head.className = "dev-head";
+  head.textContent = "dev";
+  panel.append(head);
 
   /** One labelled segmented control; selected state is aria-pressed, painted by CSS. */
   const renderRow = (o: ThemeOption): HTMLDivElement => {
@@ -244,31 +262,53 @@ interface ThemeOption {
 
   for (const o of OPTIONS) panel.append(renderRow(o));
 
-  const toggle = mkBtn(ICON_SLIDERS, "Theme options (dev)", "dev-toggle");
-
-  const root = document.createElement("div");
-  root.id = "__dev-theme-ui-root";
-  root.append(panel, toggle);
+  // The trigger joins the page's own cluster, wrapped in `.page-control__icon`
+  // so the theme's own 18px icon sizing applies. Every rendered page ships a
+  // `.page-controls` (shell.ts), but a stray page without one still gets a
+  // usable button rather than an invisible one: an empty cluster of our own
+  // lands in the same corner, styled by the same theme rule.
+  const toggle = mkBtn(
+    '<span class="page-control__icon" aria-hidden="true">' + ICON_SLIDERS + "</span>",
+    "Dev options",
+    "page-control dev-toggle",
+  );
+  let cluster = document.querySelector(".page-controls");
+  if (!cluster) {
+    cluster = document.createElement("div");
+    cluster.className = "page-controls";
+    document.body.append(cluster);
+  }
+  cluster.append(toggle);
 
   // Open/closed is persisted so a live-reload (which the styling UI triggers on
   // every write) doesn't collapse the panel out from under an experiment.
   const setOpen = (open: boolean): void => {
-    root.dataset.open = open ? "true" : "false";
+    panel.dataset.open = open ? "true" : "false";
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
     writeRaw(PANEL_KEY, open ? "open" : "closed");
   };
   setOpen(readRaw(PANEL_KEY) === "open");
-  toggle.addEventListener("click", () => { setOpen(root.dataset.open !== "true"); });
+  toggle.addEventListener("click", () => { setOpen(panel.dataset.open !== "true"); });
 
   // Escape collapses the panel, so dismissing it doesn't mean hunting for the
-  // pill again. Focus moves back to the toggle when the panel owned it, or the
+  // button again. Focus moves back to the toggle when the panel owned it, or the
   // browser would drop the caret to the top of the document.
   document.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || root.dataset.open !== "true") return;
+    if (e.key !== "Escape" || panel.dataset.open !== "true") return;
     const focused = document.activeElement;
     setOpen(false);
     if (focused instanceof Element && panel.contains(focused)) toggle.focus();
   });
 
-  document.body.append(root);
+  // A menu anchored in page chrome is expected to close when you go back to the
+  // page. `pointerdown` rather than `click` so it closes on the press that
+  // starts a text selection or a figure drag, not only on a completed click.
+  document.addEventListener("pointerdown", (e: PointerEvent) => {
+    if (panel.dataset.open !== "true") return;
+    const t = e.target;
+    if (t instanceof Node && (panel.contains(t) || toggle.contains(t))) return;
+    setOpen(false);
+  });
+
+  document.body.append(panel);
 })();

@@ -71,10 +71,16 @@ export interface Resource {
   readonly type: "resource";
   /** true when the resource has a `<fr:resource-source type="latex">`. */
   readonly isLatex: boolean;
+  /**
+   * The `<fr:resource-source part="body">` text, i.e. the figure's own LaTeX
+   * without the shared preamble — what the figure's style id hashes over, so a
+   * preamble edit cannot orphan every saved figure width.
+   */
+  readonly latexBody: string | undefined;
   readonly content: readonly Content[];
 }
 
-/** `<fr:source-path>` — path to the source `.tree`, rendered as an edit link. */
+/** `<fr:source-path>` — absolute path to the source `.tree`; `--dev` builds only. */
 export interface SourcePath {
   readonly type: "source-path";
   readonly value: string;
@@ -175,7 +181,6 @@ export interface Frontmatter {
   readonly authors: readonly (readonly Content[])[];
   readonly contributors: readonly (readonly Content[])[];
   readonly metas: readonly FrMeta[];
-  readonly sourcePath?: string | undefined;
 }
 
 export interface FrTree {

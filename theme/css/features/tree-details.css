@@ -1,0 +1,132 @@
+/*
+ * A tree is a <details>: this is its summary header, heading link, taxon chip
+ * and the open/closed chrome around it.
+ *
+ * DO NOT wrap these ancestor chains in :where() to flatten their specificity.
+ * It looks like the obvious cleanup and it is wrong here — the ladder is the
+ * feature. Four rules set font-size on the same h1:
+ *
+ *   details h1                                          (0,0,2)  13pt
+ *   article>section>details>summary>header>h1           (0,0,6)  1.5em
+ *   .link-list>section>details>summary>header h1        (0,1,5)  12pt
+ *   section .block[data-taxon] details>summary>header>h1 (0,2,4)  12pt
+ *
+ * A nested tree's heading is smaller than a top-level one *because* the deeper
+ * selector is more specific. :where() drops all four to (0,0,1), source order
+ * decides, and every nested heading jumps to 1.5em. The same applies to
+ * features/tree-metadata.css, where the taxon colour rides on the same ladder.
+ *
+ * Cascade layers already give this file the property :where() is usually
+ * reached for — nothing outside `features` can accidentally outrank it.
+ */
+
+details>summary>header {
+  display: inline;
+}
+
+a.heading-link {
+  box-shadow: none;
+}
+
+details h1 {
+  font-size: 13pt;
+  display: inline;
+}
+
+section .block[data-taxon] details>summary>header>h1 {
+  font-size: 12pt;
+}
+
+span.taxon {
+  color: var(--taxon-color);
+  font-weight: bolder;
+}
+
+
+.link-list>section>details>summary>header h1 {
+  font-size: 12pt;
+}
+
+
+article>section>details>summary>header>h1 {
+  font-size: 1.5em;
+}
+
+details>summary {
+  list-style-type: none;
+}
+
+details>summary::marker,
+details>summary::-webkit-details-marker {
+  display: none;
+}
+
+article>section>details>summary>header {
+  display: block;
+  margin-block-end: .5em;
+}
+
+section.block>details {
+  margin-block-start: 0.4em;
+  margin-block-end: 0.4em;
+}
+
+
+section.block>details[open] {
+  margin-block-end: 1em;
+}
+
+
+.link-list>section.block>details {
+  margin-block-end: .25em;
+}
+
+/* The marker on the right of every collapsible tree. A tree with a body gets a
+   disclosure caret, ">" while collapsed and "v" when open, drawn as two borders
+   of a rotated square so it takes currentColor and needs no icon asset. A tree
+   with nothing under its summary (a reference entry, usually) gets an empty-set
+   sign instead, so the slot says "nothing here" rather than going blank. Both
+   are centred on the summary's block axis, so they stay level with a heading
+   that wraps. The page's own root tree is skipped, since it is the page itself. */
+:not(article)>section.block>details>summary {
+  position: relative;
+  padding-inline-end: 1.25em;
+}
+
+:not(article)>section.block>details>summary::after {
+  position: absolute;
+  inset-block-start: 50%;
+  color: var(--muted-color);
+}
+
+:not(article)>section.block>details:has(>summary+*)>summary::after {
+  content: "";
+  inset-inline-end: .35em;
+  inline-size: .4em;
+  block-size: .4em;
+  border-inline-end: 1.5px solid currentColor;
+  border-block-end: 1.5px solid currentColor;
+  transform: translateY(-50%) rotate(-45deg);
+  transition: transform .12s ease;
+}
+
+:not(article)>section.block>details[open]:has(>summary+*)>summary::after {
+  /* Pointing down, the two borders sit below the box's centre; lift it by a
+     quarter so the visible chevron, not its box, is what gets centred. */
+  transform: translateY(-75%) rotate(45deg);
+}
+
+:not(article)>section.block>details:not(:has(>summary+*))>summary {
+  cursor: default;
+}
+
+:not(article)>section.block>details:not(:has(>summary+*))>summary::after {
+  /* Decorative: the "" alt text keeps screen readers from announcing it. The
+     plain declaration is the fallback for engines without content alt text. */
+  content: "\2205";
+  content: "\2205" / "";
+  inset-inline-end: .2em;
+  font-weight: normal;
+  line-height: 1;
+  transform: translateY(-50%);
+}

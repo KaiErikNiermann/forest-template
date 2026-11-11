@@ -1,0 +1,133 @@
+/*
+ * Verso/Lean snippets and their tippy hover cards.
+ *
+ * THE ONE UNLAYERED FILE, deliberately — see layers.css. The three Verso
+ * stylesheets are generated into output/notes/verso-assets/ by the verso stage,
+ * not authored under theme/, so they cannot be imported into the `vendor` layer
+ * the way katex.min.css is; they stay separate <link>s in render/shell.ts. An
+ * unlayered sheet beats every layered rule, so if these overrides were filed
+ * into `features` they would silently stop working — and only on Lean pages.
+ * Unlayered is the band above every layer, which is exactly where they need to
+ * be to win.
+ *
+ * The remaining !important declarations below are a second, separate fight:
+ * they target colours Verso's own JS writes as inline style attributes, which
+ * no layer can outrank.
+ */
+
+/* ---------------------------------------------------------------------------
+ * Verso snippets — bind Verso's CSS vars to the site's --code-* vars so
+ * Lean code rendered by Verso looks like our existing .code-block (font,
+ * border, shadow, theme), and follows the dark/light toggle automatically.
+ * The .hl.lean token-color CSS lives in verso-assets/verso-snippet.css
+ * (extracted once by build_verso.py from Verso's per-page \3c style>).
+ * ------------------------------------------------------------------------- */
+
+/*
+ * These belong with the other tokens by nature, and CANNOT live there.
+ *
+ * verso-assets/verso-vars.css declares the same --verso-* names and is linked
+ * unlayered, so an unlayered declaration is the only kind that beats it. Moving
+ * this block into the `tokens` layer was tried: Lean code silently reverted to
+ * Verso's own palette on every snippet page, and nothing but a screenshot diff
+ * noticed. It stays here, in the unlayered file, for the same reason the rest
+ * of this file does.
+ */
+:root {
+  --verso-text-font-family: inherit;
+  --verso-code-font-family: var(--code-font-stack);
+  --verso-code-color: var(--text-color);
+  --verso-code-const-color: var(--code-function);
+  --verso-code-keyword-color: var(--code-keyword);
+  --verso-code-var-color: var(--text-color);
+  --verso-info-color: var(--text-color);
+  --verso-warning-color: var(--text-color);
+}
+
+.verso-snippet {
+  margin: 1.6em 0;
+}
+
+.verso-snippet code.hl.lean.block {
+  display: block;
+  font-family: var(--code-font-stack);
+  font-size: 0.90rem;
+  line-height: 1.55;
+  padding: 1.1em;
+  background-color: var(--surface-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-code);
+  overflow-x: auto;
+
+  /* Deliberately not var(--ligatures): this set omits historical-ligatures. */
+  font-variant-ligatures: contextual discretionary-ligatures common-ligatures;
+  font-feature-settings: "calt" 1, "liga" 1;
+}
+
+.verso-snippet code.hl.lean.block .typed.token {
+  color: var(--code-number);
+}
+
+.verso-snippet--missing {
+  color: var(--muted-color);
+  font-style: italic;
+  padding: 0.4em 0.6em;
+  border-inline-start: 3px solid var(--code-border-color);
+  background: var(--surface-color);
+}
+
+/* Tippy popovers render into document.body; theme them via existing vars. */
+.tippy-box[data-theme~='lean'] {
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  border: var(--border-hairline);
+  box-shadow: var(--shadow-popover);
+}
+
+.tippy-box[data-theme~='lean'][data-placement^='top'] > .tippy-arrow::before {
+  border-block-start-color: var(--bg-color);
+}
+
+.tippy-box[data-theme~='lean'][data-placement^='bottom'] > .tippy-arrow::before {
+  border-block-end-color: var(--bg-color);
+}
+
+/* Override Verso's hardcoded colors in the hover-info / messages so they
+   stay legible inside our themed tippy box. The extracted snippet CSS sets
+   `color: black` on `.hl.lean .hover-info code` and `background-color: #e5e5e5`
+   on inline hover-info — both fight dark mode. */
+.tippy-box .hl.lean,
+.tippy-box .hl.lean .hover-info,
+.tippy-box .hl.lean .hover-info code,
+.tippy-box .hl.lean .hover-info code.docstring {
+  color: var(--text-color) !important;
+  background: none !important;
+  font-family: var(--code-font-stack);
+}
+
+/* The docstring is prose explaining the symbol, not code — render it in the
+   main UI font (Inria Sans) to match the body, while keeping inline `code`
+   spans within it monospace. (Verso emits it as a <div class="docstring">.) */
+.tippy-box .hl.lean .hover-info .docstring {
+  font-family: "Inria Sans", system-ui, sans-serif;
+}
+
+.tippy-box .hl.lean .hover-info .docstring code,
+.tippy-box .hl.lean .hover-info .docstring tt {
+  font-family: var(--code-font-stack);
+}
+
+.tippy-box .hl.lean .hover-info .sep {
+  border-block-start-color: var(--code-border-color);
+}
+
+/* Binding-highlight: Verso emits `background-color: #eee` hardcoded, which is
+   invisible against the light page and obliterates white text in dark mode.
+   Replace with a theme-aware tinted highlight. */
+.verso-snippet .hl.lean .token.binding-hl,
+.verso-snippet .hl.lean .literal.string:hover,
+.verso-snippet .hl.lean .token.typed:hover {
+  background-color: var(--surface-hover) !important;
+  border-radius: var(--radius-xs);
+}

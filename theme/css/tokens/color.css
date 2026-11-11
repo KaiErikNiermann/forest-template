@@ -1,0 +1,172 @@
+/*
+ * The colour system. Light is the default and lives on :root; the dark theme
+ * re-points the same names under the [data-theme] carrier that the anti-FOUC
+ * head script (render/shell.ts) sets before first paint.
+ *
+ * These names are an API. theme/dev/javascript-source/d3/runtime.ts reads ten
+ * of them through getComputedStyle to colour figures, and scripts/dev/style-ui.ts
+ * builds its toolbar from them so it follows the theme for free. Renaming one
+ * is a cross-file change, not a CSS change.
+ *
+ * Every token is registered with @property below. That is not decoration: an
+ * unregistered custom property accepts any garbage and hands `unset` to every
+ * consumer, so a single typo silently blanks a colour everywhere it is used. A
+ * registered one falls back to its initial-value instead, which is the same
+ * value declared here — so a typo degrades to "unchanged" rather than "gone".
+ *
+ * inherits: true on all of them, deliberately. var() resolves through
+ * inheritance, so these must reach descendants; the inherits:false trick is for
+ * component-private properties, and applying it here would break every
+ * consumer below :root.
+ */
+
+@property --bg-color          { syntax: "<color>"; inherits: true; initial-value: #fff; }
+
+@property --text-color        { syntax: "<color>"; inherits: true; initial-value: #1b1b21; }
+
+@property --muted-color       { syntax: "<color>"; inherits: true; initial-value: #555; }
+
+@property --hr-color          { syntax: "<color>"; inherits: true; initial-value: rgb(20, 22, 34, 0.14); }
+
+@property --link-color        { syntax: "<color>"; inherits: true; initial-value: #174d8b; }
+
+@property --link-underline    { syntax: "<color>"; inherits: true; initial-value: rgb(23, 77, 139, 0.35); }
+
+@property --surface-color     { syntax: "<color>"; inherits: true; initial-value: rgb(0, 100, 100, 0.04); }
+
+@property --surface-hover     { syntax: "<color>"; inherits: true; initial-value: rgb(0, 100, 255, 0.06); }
+
+@property --code-border-color { syntax: "<color>"; inherits: true; initial-value: rgb(12, 23, 64, 0.12); }
+
+@property --code-shadow-color { syntax: "<color>"; inherits: true; initial-value: rgb(10, 22, 60, 0.18); }
+
+@property --highlight-color   { syntax: "<color>"; inherits: true; initial-value: rgb(255, 255, 140, .3); }
+
+@property --highlight-hover   { syntax: "<color>"; inherits: true; initial-value: rgb(255, 255, 140, .6); }
+
+@property --code-keyword      { syntax: "<color>"; inherits: true; initial-value: #4e2d8c; }
+
+@property --code-string       { syntax: "<color>"; inherits: true; initial-value: #8b4100; }
+
+@property --code-function     { syntax: "<color>"; inherits: true; initial-value: #004a7c; }
+
+@property --code-number       { syntax: "<color>"; inherits: true; initial-value: #6b0043; }
+
+/* Affordance and state washes. */
+
+@property --affordance-hover  { syntax: "<color>"; inherits: true; initial-value: rgb(0, 100, 255, .1); }
+
+@property --mark-color        { syntax: "<color>"; inherits: true; initial-value: rgb(255, 255, 151); }
+
+@property --highlight-border  { syntax: "<color>"; inherits: true; initial-value: #ccc; }
+
+@property --highlight-border-hover { syntax: "<color>"; inherits: true; initial-value: #aaa; }
+
+@property --control-border    { syntax: "<color>"; inherits: true; initial-value: rgb(127, 127, 127, 0.4); }
+
+/* The taxon chip. Two steps because a top-level taxon is lighter than a nested
+   one; see the selector-ladder note in features/tree-details.css. Both are
+   re-pointed for dark below, which is why neither needs an override rule. */
+
+@property --taxon-color       { syntax: "<color>"; inherits: true; initial-value: #444; }
+
+@property --taxon-color-top   { syntax: "<color>"; inherits: true; initial-value: #888; }
+
+/* Status. --danger-color is the localhost KaTeX-failure badge; --badge-error-bg
+   is `red` because content.ts also writes it as an inline style, as a
+   belt-and-braces signal for a page whose stylesheet failed to load. */
+
+@property --success-color     { syntax: "<color>"; inherits: true; initial-value: #16a34a; }
+
+@property --success-border    { syntax: "<color>"; inherits: true; initial-value: rgb(22, 163, 74, 0.45); }
+
+@property --badge-error-bg    { syntax: "<color>"; inherits: true; initial-value: red; }
+
+@property --badge-info-bg     { syntax: "<color>"; inherits: true; initial-value: #bbb; }
+
+@property --badge-fg          { syntax: "<color>"; inherits: true; initial-value: white; }
+
+@property --danger-color      { syntax: "<color>"; inherits: true; initial-value: #b3261e; }
+
+@property --on-danger-color   { syntax: "<color>"; inherits: true; initial-value: #fff; }
+
+/* Scrims behind the three things that cover the page. The three alphas are
+   drift rather than a scale — harmonising them is a visual change, so they are
+   named as they were found. */
+
+@property --scrim-drawer      { syntax: "<color>"; inherits: true; initial-value: rgb(0, 0, 0, .28); }
+
+@property --scrim-modal       { syntax: "<color>"; inherits: true; initial-value: rgb(0, 0, 0, 0.55); }
+
+@property --scrim-palette     { syntax: "<color>"; inherits: true; initial-value: rgb(0, 0, 0, 0.6); }
+
+:root {
+  /* The carrier attribute lives on <html> (:root) so a blocking <head> script
+     can set it before the body is ever parsed (no FOUC). color-scheme keeps the
+     UA canvas and scrollbars light even when the OS prefers dark. */
+  color-scheme: light;
+
+  --bg-color: #fff;
+  --text-color: #1b1b21;
+  --muted-color: #555;
+  --hr-color: rgb(20, 22, 34, 0.14);
+  --link-color: #174d8b;
+  --link-underline: rgb(23, 77, 139, 0.35);
+  --surface-color: rgb(0, 100, 100, 0.04);
+  --surface-hover: rgb(0, 100, 255, 0.06);
+  --code-border-color: rgb(12, 23, 64, 0.12);
+  --code-shadow-color: rgb(10, 22, 60, 0.18);
+  --highlight-color: rgb(255, 255, 140, .3);
+  --highlight-hover: rgb(255, 255, 140, .6);
+  --code-keyword: #4e2d8c;
+  --code-string: #8b4100;
+  --code-function: #004a7c;
+  --code-number: #6b0043;
+
+  /* Everything below was a literal sitting in a rule until this table claimed it. */
+  --affordance-hover: rgb(0, 100, 255, .1);
+  --mark-color: rgb(255, 255, 151);
+  --highlight-border: #ccc;
+  --highlight-border-hover: #aaa;
+  --control-border: rgb(127, 127, 127, 0.4);
+  --taxon-color: #444;
+  --taxon-color-top: #888;
+  --success-color: #16a34a;
+  --success-border: rgb(22, 163, 74, 0.45);
+  --badge-error-bg: red;
+  --badge-info-bg: #bbb;
+  --badge-fg: white;
+  --danger-color: #b3261e;
+  --on-danger-color: #fff;
+  --scrim-drawer: rgb(0, 0, 0, .28);
+  --scrim-modal: rgb(0, 0, 0, 0.55);
+  --scrim-palette: rgb(0, 0, 0, 0.6);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg-color: #0f1117;
+  --text-color: #f4f6ff;
+  --muted-color: #c4cbdd;
+  --hr-color: rgb(200, 210, 235, 0.20);
+  --link-color: #86c5ff;
+  --link-underline: rgb(134, 197, 255, 0.35);
+  --surface-color: rgb(255, 255, 255, 0.04);
+  --surface-hover: rgb(134, 197, 255, 0.08);
+  --code-border-color: rgb(134, 197, 255, 0.28);
+  --code-shadow-color: rgb(0, 0, 0, 0.5);
+  --highlight-color: rgb(110, 140, 255, .25);
+  --highlight-hover: rgb(110, 140, 255, .45);
+  --code-keyword: #c3a6ff;
+  --code-string: #ffb878;
+  --code-function: #6ed1ff;
+  --code-number: #ff85b5;
+
+  /* Only the tokens the dark theme actually re-points. The taxon pair collapses
+     to one colour here; it used to be a pair of override rules in the features
+     layer, fighting the light rules on specificity. */
+  --control-border: rgb(255, 255, 255, 0.2);
+  --taxon-color: #9ea6b8;
+  --taxon-color-top: #9ea6b8;
+}

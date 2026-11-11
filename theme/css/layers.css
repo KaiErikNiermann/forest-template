@@ -1,0 +1,27 @@
+/*
+ * The cascade. Everything else in this stylesheet is filed into one of these
+ * layers, and this line is the only place their precedence is decided.
+ *
+ * Later beats earlier, and a layer beats every layer before it REGARDLESS OF
+ * SPECIFICITY — that is the whole point, and the whole hazard. Two consequences
+ * worth holding on to:
+ *
+ *   - `vendor` sits at the bottom, so a rule of ours beats katex.min.css without
+ *     needing !important. That is why katex is imported into it rather than
+ *     linked separately in render/shell.ts: a linked stylesheet cannot be put
+ *     into a layer, and an UNLAYERED sheet beats every layered one.
+ *
+ *   - a rule filed one layer too low loses even when it is more specific. The
+ *     local-link underline and the dark-theme image inversion are both in
+ *     `features` rather than `base` for exactly this reason; filing them by
+ *     what they look like rather than by what they must beat broke them.
+ *
+ *     The better fix, where it applies, is to have no override at all: if the
+ *     value varies by theme, put it in tokens/color.css and re-point it under
+ *     :root[data-theme='dark']. The taxon colour used to be an override rule
+ *     here and is now just --taxon-color.
+ *
+ * Unlayered rules beat all of this. features/verso.css is deliberately the only
+ * unlayered file — see its header.
+ */
+@layer vendor, tokens, base, layout, components, features, chrome, dev, motion;

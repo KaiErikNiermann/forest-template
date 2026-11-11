@@ -1,0 +1,20 @@
+/*
+ * Dark-theme overrides of rules defined elsewhere: the inversion applied to the
+ * image box in base/elements.css.
+ *
+ * This lives in the features layer, not base, precisely because it must beat
+ * what it overrides. Filing it next to the base rules would put it in a lower
+ * layer, and layer order beats both source order and specificity.
+ *
+ * The taxon colour used to be here too, as two selectors mirroring the light
+ * ladder in features/tree-{details,metadata}.css. It is now --taxon-color /
+ * --taxon-color-top, re-pointed on :root[data-theme='dark'] — the value varies
+ * by theme, so it belongs in the token table, and the cascade fight disappears
+ * with it. Prefer that shape for anything else that ends up here.
+ */
+
+:root[data-theme='dark'] img {
+  filter: invert(1) hue-rotate(180deg) brightness(1);
+  opacity: 1;
+  background-color: transparent;
+}

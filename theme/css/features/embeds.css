@@ -1,0 +1,75 @@
+/*
+ * \embed — inline attachment content: image figures, raw text assets, and the
+ * missing-file state.
+ */
+
+/* --- artifact embeds (\embed: inline attachment content) ----------------- */
+
+figure.embed {
+  margin: 1.25em 0;
+}
+
+.embed-image img {
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  box-sizing: border-box; /* width includes border so the dev resize handle tracks exactly */
+  display: block;
+  block-size: auto;
+  margin-inline: auto; /* default-centered; align=left/right overrides via the img margin */
+  max-inline-size: 100%;
+  padding: 0; /* override the global img padding, which would offset the resize edge */
+}
+
+figure.embed > figcaption {
+  color: var(--muted-color);
+  font-size: .9em;
+  line-height: 1.4;
+  margin-block-start: .5em;
+  text-align: center;
+}
+
+figure.embed-text {
+  text-align: start;
+}
+
+.embed-source {
+  color: var(--muted-color);
+}
+
+.embed-source::before {
+  content: " ";
+}
+
+/* raw text embed: literal file contents, set apart as an "asset" */
+.asset-text {
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  font-size: .9em;
+  margin: 0;
+  overflow-x: auto;
+  padding: .7em .85em;
+  position: relative;
+  white-space: pre-wrap;
+
+  /* Deprecated in favour of overflow-wrap: break-word, but the two are not
+     exactly equivalent for long tokens, so swapping them is a behaviour change. */
+  /* stylelint-disable-next-line declaration-property-value-keyword-no-deprecated */
+  word-break: break-word;
+}
+
+.asset-text::before {
+  color: var(--muted-color);
+  content: "asset";
+  font-family: system-ui, sans-serif;
+  font-size: .7em;
+  letter-spacing: .04em;
+  position: absolute;
+  inset-inline-end: .6em;
+  text-transform: uppercase;
+  inset-block-start: .35em;
+}
+
+.embed--missing {
+  outline: 1px dashed var(--muted-color);
+}

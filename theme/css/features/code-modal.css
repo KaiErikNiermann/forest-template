@@ -1,0 +1,97 @@
+/*
+ * The expanded-code modal: a full-viewport reader for a long block.
+ */
+
+/* Expanded code modal */
+.code-modal[hidden] {
+  display: none;
+}
+
+.code-modal {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.code-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim-modal);
+  backdrop-filter: blur(2px);
+}
+
+.code-modal__panel {
+  position: relative;
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+  inline-size: min(90ch, 92vi);
+  max-block-size: 86vb;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.code-modal__bar {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.55em 0.7em;
+  border-block-end: var(--border-hairline);
+  background: var(--surface-color);
+}
+
+.code-modal__lang {
+  font-family: var(--code-font-stack);
+  font-size: 0.8rem;
+  color: var(--muted-color);
+  margin-inline-end: auto;
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+/* The modal's <pre> carries `code-block code-modal__pre`, so it is also matched
+   by pre.code-block — which is (0,1,1) and used to win, hence five !important
+   declarations here. The pre is a direct child of the panel, so naming that
+   makes this (0,2,0) and it wins on specificity instead. */
+.code-modal__panel > .code-modal__pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 1em;
+  box-shadow: none;
+  overflow: auto;
+  flex: 1 1 auto;
+  counter-reset: code-line;
+}
+
+.code-modal__pre code {
+  display: block;
+}
+
+.code-line {
+  display: block;
+  counter-increment: code-line;
+  padding-inline-start: 0.5em;
+}
+
+.code-line::before {
+  content: counter(code-line);
+  display: inline-block;
+  inline-size: 1.5em;
+  padding-inline-end: 1em;
+  margin-inline-end: 0.5em;
+  text-align: end;
+  color: var(--muted-color);
+  opacity: 0.55;
+  user-select: none;
+  border-inline-end: var(--border-hairline);
+}
+
+html.code-modal-open {
+  overflow: hidden;
+}

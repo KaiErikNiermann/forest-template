@@ -7,6 +7,9 @@ import type { ServerResponse } from "node:http";
 import chokidar from "chokidar";
 import serveStatic from "serve-static";
 import { WebSocket, WebSocketServer } from "ws";
+import { frontmatterInsertIndex, setStyleMeta, setStyleMetaInSubtree } from "./scripts/build/frontmatter";
+import { locationsInSource } from "./scripts/build/source-links/locate";
+import { SOURCE_LINKS, editorCommand } from "./scripts/build/source-links/config";
 
 const PORT = 1313;
 const WS_PORT = 35_729;
@@ -15,6 +18,7 @@ const WS_HOST = "127.0.0.1";
 const ROOT = path.join(__dirname, "output");
 const TREES_ROOT = path.join(__dirname, "trees");
 const ASSETS_ROOT = path.join(__dirname, "assets");
+const THEME_ROOT = path.join(__dirname, "theme");
 const PROJECT_ROOT = __dirname;
 
 // The build normalises forester's output to output/notes/, but forester bakes
@@ -47,9 +51,39 @@ const SERVE_ONLY = process.env.SERVE_ONLY === "1";
 
 type BuildStatus = "idle" | "building";
 let buildStatus: BuildStatus = "idle";
-let lastBuildEpoch: number | null = null;
+
+/**
+ * When the output on disk was last built, read from the orchestrator's own stage
+ * hashes (a stage rewrites its .hash only when it actually did work).
+ *
+ * Seeded at startup rather than left null because the badge's other source of
+ * truth — localStorage — is unavailable in an embedded context: Chrome partitions
+ * storage for a cross-site iframe by top-level site, so a page framed in VS Code's
+ * Simple Browser reads an empty bucket and the badge sat at "-- Built" until the
+ * next build. The server knows the answer; it should just say so on connect.
+ */
+const diskBuildEpoch = (): number | null => {
+  const candidates = [
+    ...(() => {
+      try {
+        return fs.readdirSync(path.join(__dirname, "build", ".cache"))
+          .filter((f) => f.endsWith(".hash"))
+          .map((f) => path.join(__dirname, "build", ".cache", f));
+      } catch { return []; }
+    })(),
+    path.join(ROOT, "notes", "index.html"),
+  ];
+  let newest = 0;
+  for (const file of candidates) {
+    try { newest = Math.max(newest, fs.statSync(file).mtimeMs); } catch { /* absent */ }
+  }
+  return newest > 0 ? Math.round(newest) : null;
+};
+
+let lastBuildEpoch: number | null = diskBuildEpoch();
 let buildInFlight = false;
 let buildQueued = false;
+let queuedFilter: readonly string[] | null = null;
 let outputDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 const formatTimestamp = (): string =>
@@ -85,8 +119,23 @@ const broadcastBuildDone = (): void => {
 // in-memory module (which would poison the content-hash cache).
 const TSX_BIN = path.join(PROJECT_ROOT, "node_modules", ".bin", "tsx");
 
-const runBuild = (): void => {
+/**
+ * Which stages a rebuild should run. `null` means the whole pipeline, which is
+ * what a tree edit needs; a theme edit invalidates two stages and nothing else,
+ * so those saves are routed through `--only`.
+ *
+ * Naming a stage that did not actually change is free: the orchestrator is
+ * content-hashed, so `bundle-js` reports `cache` when only style.css moved.
+ */
+type StageFilter = readonly string[] | null;
+
+/** A full build subsumes a scoped one; two scoped builds merge to their union. */
+const mergeFilters = (a: StageFilter, b: StageFilter): StageFilter =>
+  a === null || b === null ? null : [...new Set([...a, ...b])];
+
+const runBuild = (only: StageFilter = null): void => {
   if (buildInFlight) {
+    queuedFilter = buildQueued ? mergeFilters(queuedFilter, only) : only;
     buildQueued = true;
     return;
   }
@@ -101,11 +150,22 @@ const runBuild = (): void => {
     broadcastBuildDone();
     if (buildQueued) {
       buildQueued = false;
-      runBuild();
+      const next = queuedFilter;
+      queuedFilter = null;
+      runBuild(next);
     }
   };
 
-  const child = spawn(TSX_BIN, ["scripts/build.ts"], {
+  // `--skip-manual` on every automatic rebuild: math-layout drives a headless
+  // Chrome over every published page, and a tree save changes pages, so it
+  // would re-measure on each keystroke-to-disk. It is advisory and wanted
+  // before a push, not in the live loop — `just build` still runs it.
+  const args =
+    only === null
+      ? ["scripts/build.ts", "--skip-manual"]
+      : ["scripts/build.ts", "--skip-manual", "--only", only.join(",")];
+  if (only !== null) console.log(`[build] scoped rebuild: ${only.join(", ")}`);
+  const child = spawn(TSX_BIN, args, {
     cwd: PROJECT_ROOT,
     stdio: ["ignore", "inherit", "inherit"], // stream the build's own logs to our console
   });
@@ -135,10 +195,14 @@ const DEV_SCRIPT = String.raw`<script>
 
   var el = document.createElement("div");
   el.id = "build-indicator";
+  // Painted from the site's own theme tokens, like the two dev toolbars: the
+  // old fixed dark wash (black at 20% with white text) was legible on the dark
+  // theme only, and turned into white-on-pale-grey the moment you switched.
+  // Only the state colours stay literal — amber and green read on both grounds.
   el.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:99999;padding:6px 12px;"
     + "border-radius:6px;font:12px/1.4 system-ui,sans-serif;pointer-events:none;"
     + "transition:opacity .3s,background .3s;display:flex;align-items:center;gap:6px;"
-    + "backdrop-filter:blur(4px);";
+    + "background:var(--bg-color,#fff);backdrop-filter:blur(4px);";
 
   var dot = document.createElement("span");
   dot.style.cssText = "width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0;";
@@ -167,14 +231,13 @@ const DEV_SCRIPT = String.raw`<script>
   function renderBuilt() {
     if (!buildTime) return;
     var ago = fmtElapsed(Date.now() - buildTime);
-    label.innerHTML = "<span style='color:rgba(255,255,255,0.7)'>" + ago + " ago</span>"
+    label.innerHTML = "<span style='color:var(--muted-color,#6b7280)'>" + ago + " ago</span>"
       + " <span style='color:#16a34a'>Built</span>";
   }
 
   function showBuilding() {
     if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
-    el.style.background = "rgba(0,0,0,0.25)";
-    el.style.border = "1px solid rgba(202,138,4,0.35)";
+    el.style.border = "1px solid rgba(202,138,4,0.55)";
     dot.style.background = "#ca8a04";
     dot.style.animation = "build-pulse 1s ease-in-out infinite";
     label.innerHTML = "<span style='color:#ca8a04'>Building\u2026</span>";
@@ -182,8 +245,7 @@ const DEV_SCRIPT = String.raw`<script>
 
   function showBuilt(epoch) {
     buildTime = epoch;
-    el.style.background = "rgba(0,0,0,0.2)";
-    el.style.border = "1px solid rgba(22,163,74,0.3)";
+    el.style.border = "1px solid rgba(22,163,74,0.45)";
     dot.style.background = "#16a34a";
     dot.style.animation = "none";
     renderBuilt();
@@ -194,11 +256,10 @@ const DEV_SCRIPT = String.raw`<script>
 
   if (saved && saved.epoch) showBuilt(saved.epoch);
   else {
-    el.style.background = "rgba(0,0,0,0.2)";
-    el.style.border = "1px solid rgba(22,163,74,0.3)";
+    el.style.border = "1px solid rgba(22,163,74,0.45)";
     dot.style.background = "#16a34a";
     dot.style.animation = "none";
-    label.innerHTML = "<span style='color:rgba(255,255,255,0.7)'>--</span>"
+    label.innerHTML = "<span style='color:var(--muted-color,#6b7280)'>--</span>"
       + " <span style='color:#16a34a'>Built</span>";
   }
 
@@ -385,6 +446,11 @@ const DEV_SCRIPT = String.raw`<script>
   // style-ui the public base segment it needs to pull the tree id out of the URL
   // (SITE comes from the forest.toml url).
   window.__devSite = "${SITE}";
+  // The absolute checkout path, for source-links.ts to build editor URIs from
+  // (vscode://file needs an absolute path). It is handed over here, at serve time
+  // and on loopback only, rather than published in source-map.json — nothing in
+  // output/ should carry a path off this machine.
+  window.__devRoot = "${PROJECT_ROOT}";
   ["style-ui", "theme-ui"].forEach(function(name) {
     var s = document.createElement("script");
     s.src = "/__dev/" + name + ".js";
@@ -459,6 +525,48 @@ if (SERVE_ONLY) {
 
   sourceWatcher.on("change", onSourceChange);
   sourceWatcher.on("add", onSourceChange);
+
+  // The theme is not under trees/, so a stylesheet save used to change nothing
+  // at all: output/notes/style.css is written by the theme-sync stage, and
+  // nothing was triggering it. Watch theme/ too, and run only the stages that
+  // a theme edit can invalidate.
+  //
+  // theme/forester.js and theme/style.css MUST stay ignored — they are the
+  // outputs of bundle-js and bundle-css, so watching them would make every
+  // theme build trigger the next one.
+  let themeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let themeStages: readonly string[] = [];
+
+  const themeWatcher = chokidar.watch(THEME_ROOT, {
+    ignored: (filePath: string): boolean =>
+      path.basename(filePath).startsWith(".") ||
+      filePath.includes(`${path.sep}node_modules${path.sep}`) ||
+      filePath === path.join(THEME_ROOT, "forester.js") ||
+      filePath === path.join(THEME_ROOT, "style.css"),
+    persistent: true,
+    ignoreInitial: true,
+    awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 100 },
+  });
+
+  const onThemeChange = (filePath: string): void => {
+    // A stylesheet edit needs re-bundling and then copying; anything else under
+    // theme/ may be browser-bundle source and needs bundle-js first. Both
+    // bundlers are content-hashed, so the one that was not the edit caches.
+    const stages = filePath.endsWith(".css")
+      ? ["bundle-css", "theme-sync"]
+      : ["bundle-js", "bundle-css", "theme-sync"];
+    themeStages = [...new Set([...themeStages, ...stages])];
+    if (themeDebounceTimer) clearTimeout(themeDebounceTimer);
+    themeDebounceTimer = setTimeout(() => {
+      themeDebounceTimer = null;
+      const pending = themeStages;
+      themeStages = [];
+      runBuild(pending);
+    }, 300);
+  };
+
+  themeWatcher.on("change", onThemeChange);
+  themeWatcher.on("add", onThemeChange);
 }
 
 // ---------------------------------------------------------------------------
@@ -584,31 +692,8 @@ const isLoopback = (remote: string | undefined): boolean =>
   remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
 
 // Frontmatter-only insertion: forester treats a \meta inside rendered content as a
-// hard error, so injected lines must land in the leading frontmatter run.
-const FRONTMATTER_CMD =
-  /^\s*\\(title|taxon|date|author|contributor|tag|meta|parent|number|route|uri|display-uri|source-path|import|export|def|put|namespace)\b/;
-const ARTIFACT_META = /^\s*\\meta\{artifact-(?:file|note):/;
-
-/** Line index at which to splice a frontmatter \meta. The search is bounded to
- *  the LEADING frontmatter region (blank lines + frontmatter commands, up to the
- *  first body line) so that \meta lines appearing later inside a body codeblock /
- *  \startverb block are never matched. Within that region: group after the last
- *  existing artifact meta; else insert at the end of the region (before the
- *  blank/body); else 0 (top). Never inside body content. */
-const frontmatterInsertIndex = (lines: readonly string[]): number => {
-  let end = 0; // first body line (exclusive upper bound of the frontmatter region)
-  for (; end < lines.length; end += 1) {
-    const line = lines[end]!;
-    if (line.trim() === "" || FRONTMATTER_CMD.test(line)) continue;
-    break;
-  }
-  let lastArtifact = -1;
-  for (let i = 0; i < end; i += 1) if (ARTIFACT_META.test(lines[i]!)) lastArtifact = i;
-  if (lastArtifact !== -1) return lastArtifact + 1;
-  let idx = end; // back up over trailing blank lines so we insert after the last command
-  while (idx > 0 && lines[idx - 1]!.trim() === "") idx -= 1;
-  return idx;
-};
+// hard error, so injected lines must land in the leading frontmatter run. The
+// region scan is brace-aware — see scripts/build/frontmatter.ts.
 
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
@@ -711,47 +796,29 @@ app.use((req, res: ServerResponse, next) => {
 // body is empty) the `\meta{style:<style-id>}{…}` line in the frontmatter of the
 // tree file that owns <id> — the file itself, or, for a page that is an inline
 // subtree, the enclosing file tree (see ownerTreeFile).
-// A single frontmatter-line edit keyed by an exact id — no body parsing.
+// A single frontmatter *command* edit keyed by an exact id — no body parsing.
+// The command is a line span rather than a line: the formatter is free to reflow
+// `\meta{style:x}{width=86}` across three lines, and rewriting only its opener
+// would strand the value in content (see scripts/build/frontmatter.ts).
 // Loopback-only.
 // ---------------------------------------------------------------------------
-
-const setStyleMeta = (
-  lines: string[],
-  styleId: string,
-  value: string,
-): { action: "inserted" | "replaced" | "removed" | "noop" } => {
-  const esc = styleId.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-  // eslint-disable-next-line security/detect-non-literal-regexp -- `esc` is regex-escaped above
-  const re = new RegExp(String.raw`^\s*\\meta\{style:${esc}\}\{`);
-  // Search only the leading frontmatter region (so a style: text inside a body
-  // codeblock is never matched), reusing the FRONTMATTER_CMD scan.
-  let end = 0;
-  for (; end < lines.length; end += 1) {
-    const l = lines[end]!;
-    if (l.trim() === "" || FRONTMATTER_CMD.test(l)) continue;
-    break;
-  }
-  let existing = -1;
-  for (let i = 0; i < end; i += 1) if (re.test(lines[i]!)) { existing = i; break; }
-
-  if (value === "") {
-    if (existing === -1) return { action: "noop" };
-    lines.splice(existing, 1);
-    return { action: "removed" };
-  }
-  const line = String.raw`\meta{style:${styleId}}{${value}}`;
-  if (existing !== -1) { lines[existing] = line; return { action: "replaced" }; }
-  lines.splice(frontmatterInsertIndex(lines), 0, line);
-  return { action: "inserted" };
-};
 
 // A page's URL segment names a *tree*, and a tree is not always a *file*: an
 // inline `\subtree[<id>]{…}` gets a page of its own but has no trees/<id>.tree.
 // Frontmatter written while focused on such a page still has to land somewhere,
 // so resolution walks outward — the file itself (anywhere under trees/, incl.
 // references/), else the file whose source declares the subtree, i.e. the
-// enclosing file tree. The renderer resolves `style:` metas up the ancestor
-// chain (see render/index-pass.ts), so the block is styled either way.
+// enclosing file tree.
+//
+// Finding the file is only half of it, and getting the other half wrong is
+// silent. `styleFor` walks up the ancestor chain OF THE DOCUMENT BEING RENDERED
+// (render/index-pass.ts), and forester emits one document per tree: on
+// /notes/<subtree>/ the root IS the subtree, so the enclosing file's frontmatter
+// is not in that document at all and a meta written there is never read. The
+// style then applies on the file's page and vanishes on the subtree's own — the
+// write succeeds, the toast says so, and the width does nothing. So a subtree's
+// style is written into the subtree's OWN frontmatter, inside its `\subtree`
+// body (setStyleMetaInSubtree); `viaSubtree` is what selects that.
 
 const listTreeFiles = (dir: string, out: string[] = []): string[] => {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -830,12 +897,60 @@ app.use((req, res: ServerResponse, next) => {
     // Style values are a flat "k=v" grammar; strip braces defensively.
     const value = Buffer.concat(chunks).toString("utf-8").trim().replaceAll(/[{}]/g, "");
     const lines = fs.readFileSync(owner.abs, "utf8").split(/\r?\n/);
-    const { action } = setStyleMeta(lines, styleId, value);
+    const written = owner.viaSubtree
+      ? setStyleMetaInSubtree(lines, tree, styleId, value)
+      : { ...setStyleMeta(lines, styleId, value) };
+    if (!written) {
+      res.statusCode = 500;
+      res.end(`Could not locate the body of subtree ${tree} in ${owner.rel}`);
+      return;
+    }
+    const { action } = written;
     if (action !== "noop") fs.writeFileSync(owner.abs, lines.join("\n"));
     console.log(`[style] ${action} style:${styleId} in ${owner.rel}${owner.viaSubtree ? ` (enclosing subtree ${tree})` : ""}`);
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ ok: true, action, id: styleId, file: owner.rel, viaSubtree: owner.viaSubtree }));
   });
+});
+
+// GET /__dev/open?tree=<id> — launch the editor at that tree's declaration.
+//
+// Why the server does this rather than the page following its own `vscode://` href:
+// an <iframe sandbox> without allow-popups/allow-top-navigation cannot hand a custom
+// scheme to the OS at all, and that is exactly the sandbox VS Code's Simple Browser
+// frames a page in ("allow-scripts allow-forms allow-same-origin allow-downloads",
+// simple-browser/dist/extension.js). Inside it the href silently does nothing. A
+// same-origin fetch is unaffected, so the click routes here instead.
+//
+// The client sends only an address: the path and line are resolved here, from the
+// same scan the source map is built with, so nothing filesystem-shaped crosses the
+// wire and there is no path for a caller to traverse.
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/open") { next(); return; }
+  if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+
+  const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+  const tree = sanitizeSegment(params.get("tree") ?? "");
+  if (!tree) { res.statusCode = 400; res.end("Missing tree"); return; }
+  if (!toSafeRelativePath(`${tree}.tree`)) { res.statusCode = 400; res.end("Bad tree"); return; }
+  const owner = ownerTreeFile(tree);
+  if (!owner) { res.statusCode = 404; res.end(`No tree file owns ${tree}`); return; }
+
+  // Addresses are case-folded in the map, as the compiler folds them.
+  const line = locationsInSource(fs.readFileSync(owner.abs, "utf8"), owner.rel)
+    .get(tree.toLowerCase())?.line ?? 1;
+  const argv = editorCommand(SOURCE_LINKS.editor, owner.abs, line);
+  if (!argv || argv.length === 0) { res.statusCode = 501; res.end("No editor command configured"); return; }
+
+  // argv form, never a shell string: no interpolation can become an argument.
+  const [command, ...args] = argv;
+  const child = spawn(command!, args, { detached: true, stdio: "ignore" });
+  child.on("error", (error: Error) => console.warn(`[open] ${command} failed: ${error.message}`));
+  child.unref();
+  console.log(`[open] ${owner.rel}:${line}${owner.viaSubtree ? ` (subtree ${tree})` : ""}`);
+  res.statusCode = 204;
+  res.end();
 });
 
 // Serve the dev-only browser modules (localhost; never part of published output).

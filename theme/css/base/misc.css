@@ -1,0 +1,34 @@
+/*
+ * Small element defaults that never earned a home: blockquote, the shared
+ * hover group, and the link/nowrap helpers.
+ */
+
+blockquote {
+  /* --secondary has never been defined anywhere in this theme, so this
+     declaration is invalid at computed-value time and blockquotes render with
+     no border at all. Left exactly as found: giving it a real colour would be a
+     visual change, and this refactor does not make those. Fixing it means
+     picking a token — --hr-color is the obvious candidate. */
+  border-inline-start: 1px solid var(--secondary);
+}
+
+a.slug:hover,
+a.bullet:hover,
+.edit-button:hover,
+.link:hover {
+  background-color: var(--affordance-hover);
+}
+
+.link {
+ cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: inherit;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+

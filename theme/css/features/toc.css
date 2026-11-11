@@ -1,0 +1,209 @@
+/*
+ * The in-page table of contents. Every rule is written twice, once for the
+ * sidebar list and once for the pop-out drawer's clone of it — the drawer
+ * holds a copy of this same markup, so the two must not drift.
+ */
+
+nav#toc {
+  margin-inline-start: 1em;
+}
+
+nav#toc h1 {
+  margin-block-start: 0;
+  font-size: 16pt;
+}
+
+/* The pop-out drawer holds a clone of this same list, so every list rule below is
+   shared with `.toc-drawer__body`. Keeping one selector list is what stops the
+   two copies drifting. */
+nav#toc,
+nav#toc a,
+.toc-drawer__body,
+.toc-drawer__body a {
+  color: var(--muted-color);
+}
+
+nav#toc .link,
+.toc-drawer__body .link {
+ box-shadow: none;
+ text-decoration: none;
+}
+
+nav#toc h2 {
+  font-size: 1.1em;
+}
+
+/*
+ * The list is drawn as a file tree with rounded elbows:
+ *
+ *   • 1.        Formula Equivalence
+ *   ├─• defn 1.1. Equivalence of Formulae
+ *   ╰─• quiz 1.2. Normal Forms & DPLL
+ *
+ * Each list is a grid of three columns, dot | label | title, and each entry is
+ * a subgrid row of it, so sibling labels share one column and their titles
+ * start at the same x however wide "defn 1.1." or "quiz 1.12." is. A child
+ * list sits in its parent's label column, which is what indents it.
+ *
+ * The lines are borders, not box-drawing text or SVG: they stretch with the
+ * row, so a title that wraps keeps its line unbroken, and they snap to device
+ * pixels. Three pieces make up the tree:
+ *   - the bullet cell stretches over its title row; when the entry has
+ *     children its ::after runs the trunk from the dot to the row's bottom;
+ *   - each child's ::before is the elbow: down from the gap above it, curving
+ *     into its own dot;
+ *   - each child but the last also has a ::after carrying the trunk past it
+ *     to the next sibling.
+ * All geometry derives from the private variables below.
+ */
+nav#toc,
+.toc-drawer__body {
+  --_dot: .35em;
+  --_dot-gap: .55em;
+  --_line-height: 1.35;
+  --_gap: .3em;            /* between entries, and from a parent to its first child */
+  --_gap-section: .6em;    /* added around a top-level entry that has children */
+  --_line: 1px solid var(--control-border);
+
+  /* The dot's centre, measured from the top of its row: half the first line. */
+  --_dot-y: calc(var(--_line-height) * 1em / 2);
+
+  /* Where the parent's trunk runs, measured from a child entry's start edge. */
+  --_trunk-x: calc(-1 * (var(--_dot) / 2 + var(--_dot-gap)));
+}
+
+nav#toc ul,
+.toc-drawer__body ul {
+  list-style-type: none;
+  display: grid;
+  grid-template-columns: var(--_dot) auto 1fr;
+  column-gap: var(--_dot-gap);
+  row-gap: var(--_gap);
+  margin: 0;
+  padding-inline-start: 0;
+}
+
+/* A top-level entry with children is a section and is set apart from its
+   neighbours; a run of leaf entries keeps the ordinary gap, so a flat TOC
+   stays a list instead of spreading out. The space goes on the later of each
+   pair, so two adjacent sections get it once. */
+nav#toc > .block > ul > li:has(> ul > li) + li,
+nav#toc > .block > ul > li:has(> ul > li):not(:first-child),
+.toc-drawer__body > ul > li:has(> ul > li) + li,
+.toc-drawer__body > ul > li:has(> ul > li):not(:first-child) {
+  margin-block-start: var(--_gap-section);
+}
+
+nav#toc li,
+.toc-drawer__body li {
+  position: relative;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+
+  /* Leading WITHIN an entry is deliberately tighter than the gap BETWEEN entries.
+     That proximity contrast is what keeps a three-line title reading as one item,
+     which is what makes variable-length titles look uniform — no truncation and
+     no marker that would make "long" look like a category of its own. */
+  line-height: var(--_line-height);
+}
+
+/* The dot, and with it the click target that opens the tree. It stretches over
+   the whole title row so a child list's trunk can hang off its bottom. */
+nav#toc a.bullet,
+.toc-drawer__body a.bullet {
+  grid-row: 1;
+  align-self: stretch;
+  position: relative;
+  text-decoration: none;
+}
+
+nav#toc a.bullet::before,
+.toc-drawer__body a.bullet::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc(var(--_dot-y) - var(--_dot) / 2);
+  inline-size: var(--_dot);
+  block-size: var(--_dot);
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  opacity: 0.7;
+}
+
+nav#toc li:has(> ul > li) > a.bullet::after,
+.toc-drawer__body li:has(> ul > li) > a.bullet::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(var(--_dot) / 2);
+  inset-block: calc(var(--_dot-y) + var(--_dot) / 2) 0;
+  border-inline-start: var(--_line);
+}
+
+/* The label and title are the grid items; the link wrapping them only routes
+   clicks, which still bubble to it from either. */
+nav#toc li > .link,
+.toc-drawer__body li > .link {
+  display: contents;
+}
+
+nav#toc .link > .taxon,
+.toc-drawer__body .link > .taxon {
+  grid-row: 1;
+  color: inherit;
+  font-family: var(--code-font-stack);
+  font-size: .8em;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+nav#toc .link > .toc-title,
+.toc-drawer__body .link > .toc-title {
+  grid-row: 1;
+  min-inline-size: 0;
+}
+
+/* A child list is a level, not a fourth column: it takes its own row, starting
+   in the parent's label column. */
+nav#toc li > ul,
+.toc-drawer__body li > ul {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  margin-block-start: var(--_gap);
+}
+
+/* Leaf entries carry an empty child list; without this it becomes an empty
+   row that still takes the gap above it. */
+nav#toc li > ul:empty,
+.toc-drawer__body li > ul:empty {
+  display: none;
+}
+
+nav#toc li li::before,
+nav#toc li li:not(:last-child)::after,
+.toc-drawer__body li li::before,
+.toc-drawer__body li li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--_trunk-x);
+  inset-block-start: calc(-1 * var(--_gap));
+  border-inline-start: var(--_line);
+}
+
+/* The elbow: from the gap above, down and round into this entry's dot. */
+nav#toc li li::before,
+.toc-drawer__body li li::before {
+  inline-size: calc(-1 * var(--_trunk-x) - var(--_dot-gap) / 3);
+  block-size: calc(var(--_gap) + var(--_dot-y));
+  border-block-end: var(--_line);
+  border-end-start-radius: var(--radius);
+}
+
+/* The trunk past this entry, down to where the next sibling's elbow starts. It
+   begins where the elbow starts to curve rather than at the top: the line
+   colour is translucent, so any stretch the two pieces both draw shows darker. */
+nav#toc li li:not(:last-child)::after,
+.toc-drawer__body li li:not(:last-child)::after {
+  inset-block: calc(var(--_dot-y) - var(--radius)) 0;
+}

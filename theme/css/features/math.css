@@ -1,0 +1,25 @@
+/*
+ * Display math. The frame sits on .katex-display rather than its .katex child
+ * so the child's horizontal scrollbar stays inside the border.
+ */
+
+/* Display math (`##{…}`). The element to style is `.katex-display` itself:
+   katex/auto-render wraps it in a classless `display: inline` span that paints
+   nothing, so this is the block box and it already spans the content column —
+   `span.katex-display` and other tag-qualified selectors buy nothing. The
+   border sits here rather than on the `.katex` child below so that the child's
+   horizontal scrollbar stays inside the frame. */
+.katex-display {
+  overflow: visible;
+  margin: 1.15em 0;
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  padding: 0.8em 1em;
+}
+
+/* Only show scrollbar when content actually overflows the container */
+.katex-display > .katex {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block-end: 4px; /* Prevent scrollbar from clipping descenders */
+}

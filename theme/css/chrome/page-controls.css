@@ -1,0 +1,72 @@
+/*
+ * The fixed top-right cluster of page buttons: theme, comments, TOC.
+ */
+
+/* Fixed top-right cluster of page-chrome buttons (theme + hide-comments). */
+.page-controls {
+  position: fixed;
+  inset-block-start: 1rem;
+  inset-inline-end: 1rem;
+  display: flex;
+  gap: 0.5rem;
+  z-index: var(--z-controls);
+}
+
+.page-control {
+  border: 1px solid var(--control-border);
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-radius: var(--radius-control);
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-control__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-control__icon svg {
+  display: block;
+  inline-size: 18px;
+  block-size: 18px;
+}
+
+:root[data-theme='dark'] .page-control {
+  border-color: var(--control-border);
+}
+
+.page-control:hover {
+  /* transform: translateY(-1px); */
+
+  /* dashed border 2px */
+  border: 1px dashed var(--link-color);
+}
+
+.page-control:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+/* Hide-comments toggle: only meaningful on pages with margin comments and on wide
+   screens (the narrow layout is already tap-to-reveal). The eye swaps with state. */
+#comments-toggle { display: none; }
+
+@media (min-width: 1080px) {
+  .has-margin-comments #comments-toggle { display: flex; }
+}
+.comments-toggle .page-control__icon--off { display: none; }
+.comments-toggle[aria-pressed='true'] .page-control__icon--on { display: none; }
+.comments-toggle[aria-pressed='true'] .page-control__icon--off { display: flex; }
+.comments-toggle[aria-pressed='true'] { color: var(--muted-color); }
+
+/* `.page-control` sets display:flex, which would otherwise defeat the `hidden`
+   attribute — so a hidden control has to say so explicitly. This is what lets
+   #toc-toggle ship hidden and be revealed by JS only when it's useful. */
+.page-control[hidden] { display: none; }

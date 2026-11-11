@@ -1,0 +1,163 @@
+/*
+ * The three bundled families: Inria Sans for UI text, Euler Math for KaTeX's
+ * math italic, and Libertinus Serif for KaTeX \text{}.
+ */
+
+/* SPDX-License-Identifier: CC0-1.0 */
+
+
+/* inria-sans-300 - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: normal;
+  font-weight: 300;
+
+  /* BUG, left as found. An edit landed in the wrong block: these two lines are
+     an image rule, and they replaced this face's `src:`. So the 300 weight has
+     no font file and never loads, even though
+     fonts/inria-sans-v14-latin_latin-ext-300.woff2 is right there and
+     features/block.css asks for font-weight 200 twice.
+
+     The fix is one line —
+       src: url('fonts/inria-sans-v14-latin_latin-ext-300.woff2') format('woff2');
+     replacing the two below — but it makes that text render lighter, which is a
+     visual change and therefore somebody's decision, not a refactor's. */
+  /* eslint-disable css/no-invalid-at-rules, css/prefer-logical-properties */
+  /* stylelint-disable at-rule-descriptor-no-unknown */
+  width: min(100%, 26rem);
+  height: auto;
+  /* stylelint-enable at-rule-descriptor-no-unknown */
+  /* eslint-enable css/no-invalid-at-rules, css/prefer-logical-properties */
+}
+
+/* inria-sans-300italic - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: italic;
+  font-weight: 300;
+  src: url('fonts/inria-sans-v14-latin_latin-ext-300italic.woff2') format('woff2');
+
+  /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+}
+
+/* inria-sans-regular - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: normal;
+  font-weight: 400;
+  src: url('fonts/inria-sans-v14-latin_latin-ext-regular.woff2') format('woff2');
+
+  /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+}
+
+/* inria-sans-italic - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: italic;
+  font-weight: 400;
+  src: url('fonts/inria-sans-v14-latin_latin-ext-italic.woff2') format('woff2');
+
+  /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+}
+
+/* inria-sans-700 - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: normal;
+  font-weight: 700;
+  src: url('fonts/inria-sans-v14-latin_latin-ext-700.woff2') format('woff2');
+
+  /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+}
+
+/* inria-sans-700italic - latin_latin-ext */
+@font-face {
+  font-display: swap;
+
+  /* Check https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face/font-display for other options. */
+  font-family: 'Inria Sans';
+  font-style: italic;
+  font-weight: 700;
+  src: url('fonts/inria-sans-v14-latin_latin-ext-700italic.woff2') format('woff2');
+
+  /* Chrome 36+, Opera 23+, Firefox 39+, Safari 12+, iOS 10+ */
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Euler Math';
+  font-style: normal;
+  font-weight: 400;
+  src: url('fonts/eulervm/EulerMath-Regular.woff2') format('woff2'),
+       url('fonts/eulervm/EulerMath-Regular.otf') format('opentype');
+}
+
+/* Libertinus Serif – used for KaTeX \text{} blocks */
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: normal;
+  font-weight: 400;
+  src: url('fonts/libertine/LibertinusSerif-Regular.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-Regular.otf') format('opentype');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: italic;
+  font-weight: 400;
+  src: url('fonts/libertine/LibertinusSerif-Italic.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-Italic.otf') format('opentype');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: normal;
+  font-weight: 600;
+  src: url('fonts/libertine/LibertinusSerif-Semibold.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-Semibold.otf') format('opentype');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: italic;
+  font-weight: 600;
+  src: url('fonts/libertine/LibertinusSerif-SemiboldItalic.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-SemiboldItalic.otf') format('opentype');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: normal;
+  font-weight: 700;
+  src: url('fonts/libertine/LibertinusSerif-Bold.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-Bold.otf') format('opentype');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Libertinus Serif';
+  font-style: italic;
+  font-weight: 700;
+  src: url('fonts/libertine/LibertinusSerif-BoldItalic.woff2') format('woff2'),
+       url('fonts/libertine/LibertinusSerif-BoldItalic.otf') format('opentype');
+}

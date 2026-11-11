@@ -393,6 +393,7 @@ export const initMarginComments = (): void => {
   const toggleBtn = document.getElementById("comments-toggle");
   if (toggleBtn) {
     const syncBtn = (): void => {
+      document.documentElement.classList.toggle("margin-comments-hidden", hidden);
       toggleBtn.setAttribute("aria-pressed", hidden ? "true" : "false");
       const label = hidden ? "Show margin comments" : "Hide margin comments";
       toggleBtn.setAttribute("aria-label", label);

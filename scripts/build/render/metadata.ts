@@ -7,9 +7,9 @@ import { h } from "hastscript";
 import type { Element, ElementContent } from "hast";
 import type { FrMeta, FrTree, Frontmatter } from "./ast";
 import type { RenderContext } from "./context";
-import { renderContent, renderSourcePath } from "./content";
+import { renderContent } from "./content";
 import { taxonWithNumber } from "./numbering";
-import { shareButton } from "./shell";
+import { shareButton, sourceButton } from "./shell";
 
 const NBSP = "\u00A0";
 const text = (value: string): ElementContent => ({ type: "text", value });
@@ -117,10 +117,17 @@ export const renderFrontmatterHeader = (tree: FrTree, ctx: RenderContext): Eleme
     ...slugOrSpace(fm),
   ];
   if (fm.displayUri !== undefined && fm.route) {
-    h1.push(space(), shareButton(ctx.baseUrl, fm.displayUri));
+    // Same gate as the slug: an anonymous \subtree{…} claims no address, so
+    // there is nothing for the graph view or the source map to look up.
+    h1.push(
+      space(),
+      h("span", { class: "header-actions" }, [
+        shareButton(ctx.baseUrl, fm.displayUri),
+        sourceButton(fm.displayUri),
+      ]),
+    );
   }
   h1.push(space());
-  if (fm.sourcePath) h1.push(renderSourcePath(fm.sourcePath));
 
   const authorsEnabled = metaByName(fm, "author")?.value !== "false";
   const list: ElementContent[] = [

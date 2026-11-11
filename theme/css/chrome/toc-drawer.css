@@ -1,0 +1,109 @@
+/*
+ * The pop-out table-of-contents drawer and its backdrop.
+ */
+
+/* --- pop-out table of contents -------------------------------------------- */
+
+/* Closed state is visibility (not display) so the slide can animate, and so the
+   drawer stays out of the a11y tree and out of tab order while shut. */
+.toc-drawer {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  z-index: var(--z-drawer);
+
+  /* border-box: the sheet doesn't set a global box-sizing, so without this the
+     padding would be added on top of the declared width. */
+  box-sizing: border-box;
+  inline-size: min(24rem, 85vi);
+  overflow-y: auto;
+  padding: 1rem 1.25rem 2rem;
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-inline-start: var(--border-hairline);
+  box-shadow: var(--shadow-drawer);
+  transform: translateX(100%);
+  visibility: hidden;
+
+  /* visibility is discrete: transitioning it would defer the flip to visible by
+     half the duration, which is long enough that focusing the drawer right after
+     opening is a no-op. So flip it instantly on the way in, and delay it to the
+     end of the slide on the way out (which is what keeps the exit animated). */
+  transition: transform .18s ease, visibility 0s linear .18s;
+}
+
+.toc-drawer[data-open='true'] {
+  transform: none;
+  visibility: visible;
+  transition: transform .18s ease, visibility 0s;
+}
+
+.toc-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-drawer-backdrop);
+  background: var(--scrim-drawer);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s ease, visibility 0s linear .18s;
+}
+
+.toc-backdrop[data-open='true'] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .18s ease, visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toc-drawer,
+  .toc-backdrop {
+    transition: none;
+  }
+}
+
+.toc-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-block-end: .5em;
+  padding-block-end: .5em;
+  border-block-end: 1px solid var(--hr-color);
+}
+
+.toc-drawer__title {
+  margin: 0;
+  font-size: 14pt;
+}
+
+.toc-drawer__close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  padding: 0;
+  border: var(--border-hairline);
+  border-radius: var(--radius-control);
+  background: var(--bg-color);
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+.toc-drawer__close:hover { border: 1px dashed var(--link-color); }
+
+.toc-drawer__close:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+/* The cloned list inherits the TOC's own list rules (see the nav#toc block); only
+   the OUTERMOST list needs its 40px UA indent trimmed, since the drawer already
+   supplies its own padding. Nested lists keep the shared 1em step, so the ■
+   markers stay on exactly the same rhythm as the in-page TOC. */
+.toc-drawer__body > ul {
+  margin: 0;
+  padding-inline-start: 0;
+}

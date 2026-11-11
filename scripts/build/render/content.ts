@@ -16,7 +16,7 @@ import type { Element, ElementContent } from "hast";
 import type { Content, Html, Link, Ref, Resource } from "./ast";
 import type { RenderContext } from "./context";
 import { extOf, extToLang } from "./artifacts";
-import { serializeStyle, stableHash, type Align } from "./style";
+import { serializeStyle, stableHash, texFigureStyleId, type Align } from "./style";
 import { validateFlags, type FlagField } from "./sig";
 import { contextualNumber, NBSP, taxonWithNumber } from "./numbering";
 import { renderSection } from "./render";
@@ -104,7 +104,12 @@ const renderNode = (node: Content, ctx: RenderContext, link?: LinkCtx): ElementC
       return renderResource(node, ctx);
     }
     case "source-path": {
-      return [renderSourcePath(node.value)];
+      // forester emits <fr:source-path> only under --dev, and it holds an
+      // ABSOLUTE path — never something to publish. The "open this tree's
+      // source" affordance is built from output/notes/source-map.json instead
+      // (render/shell.ts sourceButton), so this element renders nothing; the
+      // case exists so a --dev build does not fall through to `unknown`.
+      return [];
     }
     case "tree": {
       return renderSection(node, ctx);
@@ -217,6 +222,7 @@ const renderArtifactEmbed = (n: Html, ctx: RenderContext): Element => {
     return h("figure", {
       class: "embed embed-image",
       "data-style-id": styleId,
+      ...styleOwner(ctx),
       ...(dataStyle ? { "data-style": dataStyle } : {}),
     }, [
       h("img", { src: url, loading: "lazy", ...style(imgCss || undefined) }),
@@ -235,6 +241,88 @@ const renderArtifactEmbed = (n: Html, ctx: RenderContext): Element => {
 };
 
 const style = (value: string | undefined): Record<string, string> => (value ? { style: value } : {});
+
+/**
+ * The tree that OWNS a styled block, for the dev styling UI to write back to.
+ *
+ * Not the tree of the page being viewed: `styleFor` resolves a `style:` meta by
+ * walking up from the block's own tree, so the nearest declaration wins. A block
+ * reached by transclusion is therefore styled by ITS tree's meta, and a meta the
+ * UI wrote into the transcluding page would sit below that in the chain and
+ * never be read. Writing to the owner instead also makes the style follow the
+ * block onto every page it appears on, which is what the author meant.
+ *
+ * `displayUri` is the bare address (`00LT`) — the form `/__dev/style?tree=` and
+ * `ownerTreeFile` both take. `uri` is the absolute URL and `route` the path, and
+ * neither is what the endpoint wants.
+ */
+const styleOwner = (ctx: RenderContext): Record<string, string> => {
+  const addr = ctx.currentTree.frontmatter.displayUri;
+  return addr ? { "data-style-tree": addr } : {};
+};
+
+// --- LaTeX figures (\texfig / \ltexfig / \algo → figure.tex-figure) ---------
+// A `\figure{\tex{…}}` carries a `fr:resource`; hashing its body gives the id
+// that keys `\meta{style:<id>}{width=…}`, so the dev styling UI can scale a
+// diagram the same way it scales a table or an image embed. Width only: the
+// SVG has an intrinsic aspect ratio, so height follows from CSS `height:auto`.
+
+const TEX_IMG = "tex-diagram";
+const QUIVER_LINK = "quiver-link";
+
+const latexResourceOf = (nodes: readonly Content[]): Resource | undefined => {
+  for (const c of nodes) {
+    if (c.type === "resource" && c.isLatex) return c;
+    if (c.type === "html") {
+      const inner = latexResourceOf(c.children);
+      if (inner) return inner;
+    }
+  }
+  return undefined;
+};
+
+const classesOf = (e: Element): readonly string[] => {
+  const c = e.properties?.["className"];
+  return Array.isArray(c) ? c.map(String) : String(c ?? "").split(/\s+/).filter(Boolean);
+};
+const isEl = (e: Element, tag: string, cls: string): boolean =>
+  e.tagName === tag && classesOf(e).includes(cls);
+const withWidth = (e: Element, w: string): Element =>
+  ({ ...e, properties: { ...e.properties, style: `width:${w};` } });
+
+/**
+ * Apply a figure's width to the element the browser can actually size: the
+ * `a.quiver-link` wrapper when `\ltexfig` produced one — it is an inline-block,
+ * so a percentage on the img inside it would resolve against the shrink-wrapped
+ * anchor (i.e. against the diagram's own intrinsic width) rather than the text
+ * column — with the img then filling its anchor. Otherwise straight on the img.
+ * The shape is `figure > [a >] img`, so only those two levels are searched.
+ */
+const sizeTexFigure = (kids: readonly ElementContent[], pct: number): ElementContent[] =>
+  kids.map((k) => {
+    if (k.type !== "element") return k;
+    if (isEl(k, "img", TEX_IMG)) return withWidth(k, `${pct}%`);
+    if (isEl(k, "a", QUIVER_LINK)) {
+      const inner = k.children.map((c) =>
+        (c.type === "element" && isEl(c, "img", TEX_IMG) ? withWidth(c, "100%") : c));
+      return withWidth({ ...k, children: inner }, `${pct}%`);
+    }
+    return k;
+  });
+
+const renderTexFigure = (n: Html, res: Resource, ctx: RenderContext): Element => {
+  const id = texFigureStyleId(res.latexBody ?? "");
+  const width = ctx.index.styleFor(ctx.currentTree, id)?.width;
+  const kids = renderContent(n.children, ctx);
+  const dataStyle = serializeStyle({ width });
+  return h("figure", {
+    ...n.attrs,
+    class: [...(n.attrs["class"]?.split(/\s+/).filter(Boolean) ?? []), "tex-figure"].join(" "),
+    "data-style-id": id,
+    ...styleOwner(ctx),
+    ...(dataStyle ? { "data-style": dataStyle } : {}),
+  }, width === undefined ? kids : sizeTexFigure(kids, width));
+};
 
 // --- styled tables (\table → table.data-table) ------------------------------
 // A content-hashed id keys the table's `\meta{style:<id>}` (align/width/cols).
@@ -271,14 +359,17 @@ const renderStyledTable = (n: Html, ctx: RenderContext): Element => {
   return h("table", {
     ...n.attrs,
     "data-style-id": id,
+    ...styleOwner(ctx),
     ...(dataStyle ? { "data-style": dataStyle } : {}),
     ...style(styleAttr || undefined),
   }, [...colgroup, ...renderContent(n.children, ctx)]);
 };
 
 const renderHtml = (n: Html, ctx: RenderContext, link?: LinkCtx): Element => {
-  if (n.ns === "html" && n.tag === "figure" && /(^|\s)artifact-embed(\s|$)/.test(n.attrs["class"] ?? "")) {
-    return renderArtifactEmbed(n, ctx);
+  if (n.ns === "html" && n.tag === "figure") {
+    if (/(^|\s)artifact-embed(\s|$)/.test(n.attrs["class"] ?? "")) return renderArtifactEmbed(n, ctx);
+    const res = latexResourceOf(n.children);
+    if (res) return renderTexFigure(n, res, ctx);
   }
   if (n.ns === "html" && n.tag === "table" && /(^|\s)data-table(\s|$)/.test(n.attrs["class"] ?? "")) {
     return renderStyledTable(n, ctx);
@@ -381,8 +472,3 @@ const renderResource = (n: Resource, ctx: RenderContext): ElementContent[] => {
   return renderContent(tagged, ctx);
 };
 
-const VSCODE_REMOTE =
-  "vscode://vscode-remote/dev-container+2f776f726b7370616365732f756e692f72616e646f6d2f6e6f746573";
-
-export const renderSourcePath = (value: string): Element =>
-  h("a", { class: "edit-button", href: `${VSCODE_REMOTE}${value}` }, [text("[edit]")]);

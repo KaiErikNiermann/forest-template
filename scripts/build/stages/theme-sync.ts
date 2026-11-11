@@ -8,7 +8,7 @@ import type { Stage } from "../types";
  */
 export const themeSync: Stage<"theme-sync"> = {
   name: "theme-sync",
-  dependsOn: ["bundle-js", "forester"],
+  dependsOn: ["bundle-js", "bundle-css", "forester"],
   inputs: ["theme/style.css", "theme/forester.js"],
   outputs: ["output/notes/style.css", "output/notes/forester.js"],
   run: async (ctx) => {

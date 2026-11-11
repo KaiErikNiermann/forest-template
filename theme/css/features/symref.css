@@ -1,0 +1,63 @@
+/*
+ * \symref — symbol definitions and the hover popover that previews them.
+ */
+
+/* Symbol definitions and references with hover preview */
+.symdef {
+  font-style: normal;
+}
+
+.symref {
+  position: relative;
+  display: inline-block;
+}
+
+.symref-link {
+  color: inherit;
+  text-decoration: none;
+  border-block-end: 1px dotted var(--link-underline);
+  cursor: help;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.symref-link:hover,
+.symref-link:focus {
+  background-color: var(--surface-hover);
+  border-block-end-color: var(--link-color);
+  outline: none;
+}
+
+/* Everything else comes from components/popover.css; these two are the only
+   places this popover differs from the footnote one. */
+.symref-preview {
+  font-style: normal;
+  transform: translateY(-4px);
+}
+
+/* The popover is a single element on <body> shared by \symref and \notation,
+   so it can no longer be revealed by a :hover on an ancestor — JS toggles
+   .is-open. pointer-events must be auto or its links are unclickable. */
+.symref-preview.is-open {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* PC-2 says separation belongs to the container, and a :last-child that undoes a
+   margin means the fact was stored on the wrong node. Correct in general, and not
+   worth acting on here: the container owning the gap means gap on a flex column,
+   and this box holds arbitrary rendered tree HTML — display math, floats, lists —
+   whose layout a flex context would change. The footnote popover solves the same
+   problem by zeroing every p margin (features/footnotes.css); this one keeps the
+   gaps between paragraphs and drops only the trailing one, which is the
+   difference between the two previews. */
+/* nosemgrep: pc2-margin-undo-selector */
+.symref-preview p:last-child {
+  margin-block-end: 0;
+}
+
+.symref-preview--missing {
+  color: var(--muted-color);
+  font-style: italic;
+}

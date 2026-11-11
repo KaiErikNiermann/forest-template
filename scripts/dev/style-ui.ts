@@ -4,10 +4,14 @@
  * Served — type-stripped by esbuild — at /__dev/style-ui.js by the dev server
  * (server.ts), injected only on localhost; never part of the published output.
  * Decorates each
- *   figure.embed-image[data-style-id]   and   table.data-table[data-style-id]
+ *   figure.embed-image[data-style-id],  table.data-table[data-style-id]  and
+ *   figure.tex-figure[data-style-id]    (\texfig / \ltexfig / \algo)
  * on hover with a small toolbar (align L/C/R + width %) and drag handles (a
  * side-agnostic right-edge width handle, and per-column handles on tables —
- * Notion-grow). Live preview applies inline styles; on commit it POSTs the
+ * Notion-grow). A LaTeX figure is width-only: the SVG carries its own aspect
+ * ratio, so height auto-scales, and it keeps its CSS centering.
+ *
+ * Live preview applies inline styles; on commit it POSTs the
  * serialized style to /__dev/style, which appends/replaces the
  * `\meta{style:<id>}{…}` frontmatter line. No body markup is touched.
  *
@@ -49,7 +53,8 @@ interface Overlay {
   if (win.__styleUiLoaded) return;
   win.__styleUiLoaded = true;
 
-  const SELECTOR = "figure.embed-image[data-style-id], table.data-table[data-style-id]";
+  const SELECTOR = "figure.embed-image[data-style-id], table.data-table[data-style-id],"
+    + " figure.tex-figure[data-style-id]";
   const MIN_WIDTH = 10; // %
   const MIN_COL = 24; // px
 
@@ -80,10 +85,13 @@ interface Overlay {
    * own :root tokens, which theme/style.css re-points under
    * :root[data-theme='dark'] — so a theme switch repaints this for free.
    *
-   * The drag handles are deliberately NOT tokenised: their blue/purple is
-   * functional (blue = overall width, purple = a column boundary), not
-   * decorative, and it has to stay legible against arbitrary table content in
-   * both themes. They keep their inline colours.
+   * The drag handles are the one thing that can't be tokenised: they lie over
+   * arbitrary content, so they need a colour that survives both themes without
+   * knowing what is underneath. A neutral grey at 50% is that colour — it is
+   * the same trick `.page-control` uses (`rgba(127,127,127,.4)`), and it reads
+   * as an affordance rather than as decoration. Which handle you have is told
+   * by where it is (block's right edge = width, interior = a column boundary)
+   * and by the cursor, not by hue.
    */
   const CHROME_CSS = `
 .dev-style-bar {
@@ -114,13 +122,50 @@ interface Overlay {
   color: var(--bg-color, #fff);
 }
 .dev-style-width {
-  width: 46px; height: 22px; padding: 0 4px;
+  width: 42px; height: 22px; padding: 0 4px;
   border: 1px solid var(--code-border-color, rgba(12,23,64,.12));
   border-radius: 4px;
   font: 12px ui-monospace, monospace;
   background: var(--surface-color, rgba(0,100,100,.04));
   color: var(--text-color, #1b1b21);
 }
+/* No spinners: the width is set by dragging the edge or by typing, never by
+   nudging one percent at a time, and the arrows only ate space in a toolbar
+   whose whole job is to stay out of the way. */
+.dev-style-width { -moz-appearance: textfield; appearance: textfield; }
+.dev-style-width::-webkit-outer-spin-button,
+.dev-style-width::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/*
+ * Drag handles. The hit area spans the whole edge it serves, but what is drawn
+ * is a hairline for the edge itself plus a short round-capped grip at its
+ * middle — the grip says "take hold here" without painting a rule down the
+ * page, which a full-height coloured bar did. The 1px ring around the grip is
+ * what keeps it visible over a dark figure or a filled table cell.
+ */
+.dev-style-handle {
+  position: fixed; pointer-events: auto;
+  width: 9px; display: flex; align-items: center; justify-content: center;
+}
+.dev-style-handle::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%;
+  width: 1px; transform: translateX(-50%);
+  background: rgba(127, 127, 127, .3);
+}
+.dev-style-handle::after {
+  content: ""; position: relative;
+  width: 4px; height: min(30px, 55%); border-radius: 999px;
+  background: rgba(127, 127, 127, .55);
+  box-shadow: 0 0 0 1px var(--bg-color, #fff);
+  transition: background .12s ease, width .12s ease;
+}
+.dev-style-handle:hover::before { background: rgba(127, 127, 127, .5); }
+.dev-style-handle:hover::after {
+  width: 5px;
+  background: var(--link-color, #174d8b);
+}
+.dev-style-handle--width { cursor: ew-resize; }
+.dev-style-handle--col { cursor: col-resize; }
 .dev-style-toast {
   position: fixed; bottom: 84px; right: 12px; z-index: 100001;
   max-width: 40ch; padding: 6px 10px; border-radius: 6px;
@@ -199,7 +244,14 @@ interface Overlay {
 
   // ---- live application (mirrors the renderer) ------------------------------
   const isTable = (b: HTMLElement): b is HTMLTableElement => b.tagName === "TABLE";
-  const sizingEl = (b: HTMLElement): HTMLElement => (isTable(b) ? b : b.querySelector("img") ?? b);
+  const isTexFig = (b: HTMLElement): boolean => b.classList.contains("tex-figure");
+  // The element that actually carries the width. A \ltexfig diagram is sized
+  // through its `a.quiver-link` wrapper (an inline-block, so a percentage on the
+  // img inside would resolve against the shrink-wrapped anchor, i.e. against the
+  // diagram's intrinsic width, not the text column) — mirrors sizeTexFigure in
+  // scripts/build/render/content.ts, which is what the rebuild will emit.
+  const sizingEl = (b: HTMLElement): HTMLElement =>
+    (isTable(b) ? b : b.querySelector("a.quiver-link") ?? b.querySelector("img") ?? b);
 
   const applyAlign = (el: HTMLElement, align: Align | null): void => {
     el.style.marginLeft = ""; el.style.marginRight = ""; el.style.marginInline = "";
@@ -226,25 +278,40 @@ interface Overlay {
       if (col instanceof HTMLElement) col.style.width = Math.round(wpx) + "px";
     }
   };
-  const apply = (b: HTMLElement, st: StyleState): void => {
-    if (isTable(b)) {
-      applyAlign(b, st.align);
-      if (st.cols && st.cols.length > 0) {
-        b.style.tableLayout = "fixed";
-        b.style.width = Math.round(st.cols.reduce((a, c) => a + c, 0)) + "px";
-        ensureColgroup(b, st.cols);
-      } else {
-        b.style.tableLayout = "";
-        b.style.width = st.width === null ? "" : Math.round(st.width) + "%";
-        b.querySelector("colgroup")?.remove();
-      }
-    } else {
-      const img = b.querySelector("img");
-      if (img) {
-        applyAlign(img, st.align);
-        img.style.width = st.width === null ? "" : Math.round(st.width) + "%";
-      }
+  const pct = (w: number | null): string => (w === null ? "" : Math.round(w) + "%");
+
+  const applyTable = (t: HTMLTableElement, st: StyleState): void => {
+    applyAlign(t, st.align);
+    if (st.cols && st.cols.length > 0) {
+      t.style.tableLayout = "fixed";
+      t.style.width = Math.round(st.cols.reduce((a, c) => a + c, 0)) + "px";
+      ensureColgroup(t, st.cols);
+      return;
     }
+    t.style.tableLayout = "";
+    t.style.width = pct(st.width);
+    t.querySelector("colgroup")?.remove();
+  };
+
+  /** Width-only, and applied to whatever sizingEl picked — see its comment. */
+  const applyTexFig = (b: HTMLElement, st: StyleState): void => {
+    const sz = sizingEl(b);
+    sz.style.width = pct(st.width);
+    const img = b.querySelector("img");
+    if (img && img !== sz) img.style.width = st.width === null ? "" : "100%"; // fills its anchor
+  };
+
+  const applyImage = (b: HTMLElement, st: StyleState): void => {
+    const img = b.querySelector("img");
+    if (!img) return;
+    applyAlign(img, st.align);
+    img.style.width = pct(st.width);
+  };
+
+  const apply = (b: HTMLElement, st: StyleState): void => {
+    if (isTable(b)) applyTable(b, st);
+    else if (isTexFig(b)) applyTexFig(b, st);
+    else applyImage(b, st);
   };
 
   // ---- writeback (debounced, coalesced, never dropped) ----------------------
@@ -304,10 +371,17 @@ interface Overlay {
 
   const commit = (b: HTMLElement): void => {
     touch();
-    const tree = treeOfPage();
+    // The block's OWN tree, not the page's: a transcluded block is styled by its
+    // own tree's meta (the renderer resolves `style:` nearest-first up the
+    // ancestor chain), so a meta written into the transcluding page sits below
+    // that and is never read — the write lands, shows up in the HTML, and does
+    // nothing. Writing to the owner also carries the style onto every page the
+    // block appears on. `data-style-tree` is emitted next to `data-style-id`;
+    // the page tree remains the fallback for a tree with no uri.
+    const tree = b.dataset.styleTree || treeOfPage();
     const id = b.dataset.styleId;
     if (!tree || !id) {
-      toast("can't tell which tree this page is — style not saved", false);
+      toast("can't tell which tree this block belongs to — style not saved", false);
       return;
     }
     const key = tree + "/" + id;
@@ -381,10 +455,14 @@ interface Overlay {
     return b;
   };
 
+  // Half of .dev-style-handle's 9px width: the drawn hairline sits at the
+  // element's centre, so the element is offset to put that centre on the edge.
+  const HANDLE_INSET = 4;
+
   const positionColHandle = (h: ColHandle): void => {
     if (!active) return;
     const cr = h.cell.getBoundingClientRect();
-    h.el.style.left = px(cr.right - 3);
+    h.el.style.left = px(cr.right - HANDLE_INSET);
     h.el.style.top = px(cr.top);
     h.el.style.height = px(active.getBoundingClientRect().height);
   };
@@ -399,7 +477,7 @@ interface Overlay {
     bar.style.top = px(Math.max(4, r.top - bar.offsetHeight - 8));
     // width edge handle: always the right edge (resize is side-agnostic)
     const sr = sizingEl(active).getBoundingClientRect();
-    overlay.edge.style.left = px(sr.right - 3);
+    overlay.edge.style.left = px(sr.right - HANDLE_INSET);
     overlay.edge.style.top = px(sr.top);
     overlay.edge.style.height = px(sr.height);
     for (const handle of overlay.cols) positionColHandle(handle);
@@ -455,22 +533,21 @@ interface Overlay {
       stateMap.set(block, cleared);
       block.style.cssText = "";
       block.querySelector("colgroup")?.remove();
-      const img = block.querySelector("img");
-      if (img) img.style.width = "";
+      for (const el of [sizingEl(block), block.querySelector("img")]) {
+        if (el instanceof HTMLElement && el !== block) el.style.cssText = "";
+      }
       commit(block);
       clearOverlay();
     });
-    bar.append(bL, bC, bR, widthInput, reset);
+    // A LaTeX figure keeps its CSS centering — width is the only knob.
+    if (!isTexFig(block)) bar.append(bL, bC, bR);
+    bar.append(widthInput, reset);
     markAlign();
     root.append(bar);
 
     // width edge handle --------------------------------------------------------
     const edge = document.createElement("div");
-    edge.style.cssText =
-      "position:fixed;width:6px;cursor:ew-resize;pointer-events:auto;" +
-      "background:transparent;border-right:2px solid rgba(59,130,246,.55);";
-    edge.addEventListener('mouseenter', () => { edge.style.borderRightColor = "rgba(59,130,246,.95)"; });
-    edge.addEventListener('mouseleave', () => { edge.style.borderRightColor = "rgba(59,130,246,.55)"; });
+    edge.className = "dev-style-handle dev-style-handle--width";
     edge.addEventListener("pointerdown", (e: PointerEvent) => {
       const sz = sizingEl(block);
       const container = (isTable(block) ? block.parentElement ?? block : block).getBoundingClientRect();
@@ -494,11 +571,7 @@ interface Overlay {
       const cells = headerCells(block);
       for (const [i, cell] of cells.slice(0, -1).entries()) {
         const el = document.createElement("div");
-        el.style.cssText =
-          "position:fixed;width:7px;margin-left:-3px;cursor:col-resize;pointer-events:auto;" +
-          "border-right:2px solid rgba(168,85,247,.5);";
-        el.addEventListener('mouseenter', () => { el.style.borderRightColor = "rgba(168,85,247,.95)"; });
-        el.addEventListener('mouseleave', () => { el.style.borderRightColor = "rgba(168,85,247,.5)"; });
+        el.className = "dev-style-handle dev-style-handle--col";
         el.addEventListener("pointerdown", (e: PointerEvent) => {
           if (!st.cols) st.cols = cells.map((c) => c.getBoundingClientRect().width);
           const colsArr = st.cols;

@@ -56,7 +56,7 @@ export const forester: Stage<"forester"> = {
   dependsOn: [],
   inputs: [
     "trees/**/*.tree",
-    "theme/*.css",
+    "theme/**/*.css",
     "forest.toml",
   ],
   outputs: [

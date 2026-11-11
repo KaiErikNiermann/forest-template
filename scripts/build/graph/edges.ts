@@ -16,11 +16,13 @@
  * This re-derives the edges from the same sources with a brace-aware scan that
  * knows where each subtree starts and ends, so a link belongs to the innermost
  * subtree enclosing it, and collapses repeats into a single edge carrying a
- * `weight`.
+ * `weight`. That scan lives in ../tree-scan.ts, shared with source-links.
  *
  * The link patterns are kept identical to the vendored extractor's, so this
  * changes *which node* an edge is attributed to — never what counts as a link.
  */
+
+import { scanSource, ownerAt, fileIdOf } from "../tree-scan";
 
 export type EdgeType = "transclude" | "import" | "export" | "ref";
 
@@ -47,116 +49,6 @@ const LINK_PATTERNS: readonly (readonly [RegExp, EdgeType])[] = [
   [/\[[^[]*\]\(([^)]+)\)/g, "ref"],
   [/\[\[([^\]]+)\]\]/g, "ref"],
 ];
-
-const SUBTREE_OPEN = /\\subtree\s*\[\s*([^\]\s]+)\s*\]\s*\{/y;
-const START_VERB = String.raw`\startverb`;
-const STOP_VERB = String.raw`\stopverb`;
-
-/** Half-open `[start, end)` of the source owned by one tree. */
-interface OwnerSpan {
-  readonly start: number;
-  readonly end: number;
-  readonly owner: string;
-}
-
-interface Scan {
-  /** `source` with comments and verbatim bodies blanked, offsets preserved. */
-  readonly masked: string;
-  /** Ownership spans in ascending, non-overlapping offset order. */
-  readonly spans: readonly OwnerSpan[];
-}
-
-/**
- * One pass over a tree file: track brace depth to find each `\subtree[id]{…}`
- * body, and blank out everything a link cannot legitimately live in.
- *
- * Blanking rather than deleting keeps every offset equal to the original, so the
- * link regexes can run over the whole file and still be located in a span. What
- * gets blanked must also not count as structure: a `{` inside a comment or a
- * `\startverb` body would otherwise shift the depth and hand the rest of the
- * file to the wrong owner.
- */
-const scanSource = (source: string, fileId: string): Scan => {
-  const spans: OwnerSpan[] = [];
-  const blanks: (readonly [number, number])[] = [];
-  const stack: { readonly id: string; readonly depth: number }[] = [];
-  let depth = 0;
-  let spanStart = 0;
-
-  const closeSpan = (at: number): void => {
-    if (at > spanStart) spans.push({ start: spanStart, end: at, owner: stack.at(-1)?.id ?? fileId });
-    spanStart = at;
-  };
-
-  /** `%` … EOL, or a `\startverb` … `\stopverb` body: blank it, skip past it. */
-  const skipBlanked = (from: number, terminator: string, keepTerminator: boolean): number => {
-    const hit = source.indexOf(terminator, from + 1);
-    const end = hit === -1 ? source.length : hit + (keepTerminator ? terminator.length : 0);
-    blanks.push([from, end]);
-    return end;
-  };
-
-  /** Everything starting with `\`: an escape, a verbatim block, a subtree, or a plain command. */
-  const atBackslash = (from: number): number => {
-    const next = source[from + 1];
-    // `\{`, `\}`, `\%`, `\\` — escaped, so neither structure nor comment start.
-    if (next === "{" || next === "}" || next === "%" || next === "\\") return from + 2;
-    if (source.startsWith(START_VERB, from)) return skipBlanked(from, STOP_VERB, true);
-    SUBTREE_OPEN.lastIndex = from;
-    const open = SUBTREE_OPEN.exec(source);
-    if (!open) return from + 2; // any other command: consume its first char too
-    closeSpan(SUBTREE_OPEN.lastIndex); // the header itself belongs to the parent
-    stack.push({ id: open[1]!, depth });
-    depth += 1;
-    return SUBTREE_OPEN.lastIndex;
-  };
-
-  const atCloseBrace = (from: number): number => {
-    depth -= 1;
-    if (stack.at(-1)?.depth === depth) {
-      closeSpan(from);
-      stack.pop();
-      spanStart = from + 1;
-    }
-    return from + 1;
-  };
-
-  let i = 0;
-  while (i < source.length) {
-    switch (source[i]) {
-    case "\\": { i = atBackslash(i); break; }
-    case "%": { i = skipBlanked(i, "\n", false); break; }
-    case "{": { depth += 1; i += 1; break; }
-    case "}": { i = atCloseBrace(i); break; }
-    default: { i += 1; }
-    }
-  }
-  closeSpan(source.length);
-
-  // Build the masked copy in one pass over the blanked ranges. Newlines survive
-  // so nothing that was on two lines becomes matchable as one.
-  let masked = "";
-  let cursor = 0;
-  for (const [from, to] of blanks) {
-    masked += source.slice(cursor, from) + source.slice(from, to).replaceAll(/[^\n]/g, " ");
-    cursor = to;
-  }
-  return { masked: masked + source.slice(cursor), spans };
-};
-
-/** Owner of `offset`; binary search over the ascending spans. */
-const ownerAt = (spans: readonly OwnerSpan[], offset: number, fallback: string): string => {
-  let lo = 0;
-  let hi = spans.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const s = spans[mid]!;
-    if (offset < s.start) hi = mid - 1;
-    else if (offset >= s.end) lo = mid + 1;
-    else return s.owner;
-  }
-  return fallback;
-};
 
 /** Every (owner, target, type) occurrence in one tree file, un-deduplicated. */
 export const edgesInSource = (
@@ -193,10 +85,6 @@ export const dedupeEdges = (edges: readonly Omit<GraphEdge, "weight">[]): readon
       a.type.localeCompare(b.type),
   );
 };
-
-/** A file tree's address is its basename — `trees/00FK.tree` → `00FK`. */
-const fileIdOf = (sourcePath: string): string =>
-  sourcePath.replace(/^.*[/\\]/, "").replace(/\.tree$/, "");
 
 /**
  * Re-derive the whole edge set. `readSource` is injected so the stage can use

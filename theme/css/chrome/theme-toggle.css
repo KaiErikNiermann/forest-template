@@ -1,0 +1,12 @@
+/*
+ * Both glyphs ship; CSS shows the one for the theme you would switch TO, so
+ * the right icon is correct at first paint.
+ */
+
+/* Theme toggle: show the icon for the theme you'd switch TO — moon in light, sun in
+   dark. Driven purely by the :root[data-theme] carrier so the right glyph is correct
+   at first paint (no JS innerHTML swap → no sun→moon flash on load). */
+.theme-toggle .page-control__icon--sun { display: none; }
+.theme-toggle .page-control__icon--moon { display: flex; }
+:root[data-theme='dark'] .theme-toggle .page-control__icon--sun { display: flex; }
+:root[data-theme='dark'] .theme-toggle .page-control__icon--moon { display: none; }

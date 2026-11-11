@@ -1,0 +1,37 @@
+/*
+ * The metadata line in a tree's header — taxon colouring and the address block.
+ *
+ * The deep chains here are load-bearing, not accidental: this file's
+ * article>…>h1>.taxon is (0,1,6) so that it beats the plain span.taxon (0,1,1)
+ * in features/tree-details.css and a top-level taxon renders --taxon-color-top
+ * rather than --taxon-color. Flattening it with :where() silently recolours
+ * every one of them. See the header of tree-details.css.
+ */
+
+.block.hide-metadata>details>summary>header>.metadata {
+  display: none;
+}
+
+article>section>details>summary>header>h1>.taxon {
+  display: block;
+  font-size: .9em;
+  color: var(--taxon-color-top);
+  padding-block-end: 5pt;
+}
+
+section section[data-taxon="Reference"]>details>summary>header>h1>.taxon,
+section section[data-taxon="Person"]>details>summary>header>h1>.taxon {
+  display: none;
+}
+
+footer>section {
+  margin-block-end: 1em;
+}
+
+footer h2 {
+  font-size: 14pt;
+}
+
+.metadata>address {
+  display: inline;
+}

@@ -1,0 +1,33 @@
+/*
+ * Body type, link colour, and the MathML fallback for browsers rendering
+ * math without KaTeX.
+ */
+
+a,
+a:visited {
+  color: var(--link-color);
+}
+
+body {
+  font-family: var(--body-font-stack);
+  font-size: 12pt;
+  line-height: 1.55;
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-variant-ligatures: var(--ligatures);
+  font-feature-settings: var(--ligature-features);
+  text-rendering: optimizeLegibility;
+
+  /* Safety net: prevent absolute-positioned popovers from creating a page-wide
+     horizontal scrollbar. JS still clamps preview positions to the viewport. */
+  overflow-x: clip;
+}
+
+math {
+ font-size: 1.12em;
+  font-family: 'Euler Math', serif;
+}
+
+mrow:hover {
+ background-color: var(--surface-hover);
+}

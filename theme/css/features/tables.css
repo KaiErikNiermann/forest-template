@@ -1,0 +1,67 @@
+/*
+ * Tables: the \table data tables. The body hyphenation rule sits here
+ * because it was written alongside them.
+ */
+
+body {
+  hyphens: auto;
+}
+
+table {
+  margin-block-end: 1em;
+}
+
+th {
+  text-align: start;
+}
+
+th,
+td {
+  padding: 0 15px;
+  vertical-align: top;
+}
+
+td.macro-name,
+td.macro-body {
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * Clean "booktabs"-style scientific tables — the default for the \table macro.
+ * No vertical or box borders; strong rules along the top and bottom, a rule
+ * under the header row, and faint dividers between data rows. Mirrors the LaTeX
+ * booktabs aesthetic with fixed, opinionated defaults.
+ * ------------------------------------------------------------------------- */
+.data-table {
+  border-collapse: collapse;
+
+  /* Default: centered at content width (the dev styling UI overrides via inline
+     margin/width/colgroup written into \meta{style:<id>}). */
+  margin: 1.5rem auto;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  font-size: 0.95em;
+  font-variant-numeric: tabular-nums;
+  border-block-start: 2px solid var(--text-color);
+  border-block-end: 2px solid var(--text-color);
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.45em 1.1em;
+  text-align: start;
+  vertical-align: baseline;
+  border: 0;
+}
+
+/* Mid-rule: the strong line separating the header from the data rows. */
+.data-table th {
+  font-weight: 600;
+  border-block-end: 1.25px solid var(--text-color);
+}
+
+/* Faint dividers between consecutive data rows (row 1 = header, row 2 = first
+   data row sits right under the mid-rule, so dividers start at row 3). */
+.data-table tr:nth-child(n + 3) td {
+  border-block-start: 1px solid var(--hr-color);
+}

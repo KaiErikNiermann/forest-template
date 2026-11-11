@@ -1,0 +1,79 @@
+/*
+ * \notation — documented math symbols inside KaTeX output, and the
+ * off-screen anchor that makes them keyboard reachable.
+ */
+
+/* ---------------------------------------------------------------------------
+ * Documented math symbols — \notation{addr}{body} in base-macros marks a symbol
+ * with data-notation; notation.ts pairs it with notation.json and opens the
+ * popover above. The .notation class is added by JS only once the registry has
+ * loaded, so a symbol never advertises a hover that cannot open.
+ * ------------------------------------------------------------------------- */
+
+/* text-decoration, NOT border-bottom: KaTeX positions spans by height and
+   vertical-align, and a border would add to the box and shift the baseline. */
+.katex .notation {
+  cursor: help;
+  text-decoration: underline dotted var(--link-underline);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+  transition: background-color 0.12s ease, text-decoration-color 0.12s ease;
+}
+
+.katex .notation:hover,
+.katex .notation.is-active {
+  background-color: var(--surface-hover);
+  text-decoration-color: var(--link-color);
+}
+
+/* Keyboard focus lands on the off-screen .notation-a11y anchor, so the visible
+   focus indicator has to be drawn on the symbol it stands for. */
+.katex .notation.is-active {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.notation-taxon {
+  color: var(--muted-color);
+  font-weight: 400;
+}
+
+.notation-title {
+  display: block;
+  font-weight: 600;
+  margin-block-end: 0.35em;
+  text-decoration: none;
+  color: inherit;
+}
+
+.notation-title:hover {
+  text-decoration: underline;
+}
+
+.notation-more {
+  display: block;
+  margin-block-start: 0.45em;
+  font-size: 0.9em;
+}
+
+/* Block math inside a summary shouldn't get its full standalone margins. */
+.symref-preview .katex-display {
+  margin: 0.4em 0;
+}
+
+/* Keyboard / assistive-tech affordance. KaTeX marks its visual output
+   aria-hidden and drops \htmlData from the MathML branch, so the symbol itself
+   can never be an accessible trigger — this anchor sits after the .katex root,
+   outside that subtree, off-screen until focused. */
+.notation-a11y {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

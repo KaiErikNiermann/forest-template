@@ -1,0 +1,24 @@
+/*
+ * Type tokens.
+ *
+ * --code-font-stack used to be declared twice, once per theme, with
+ * 'JetBrains Mono' and 'IBM Plex Mono' swapped between them. Nothing about a
+ * dark background wants a different fallback order, and no commit explains it,
+ * so it was drift rather than intent: one declaration now, the light order kept.
+ *
+ * --body-font-stack is read by d3/runtime.ts to label figures. It was never
+ * actually declared, so every d3 figure silently fell back to that file's own
+ * hardcoded default — which is the value below. Declaring it makes the
+ * stylesheet the single source of truth the JS always assumed it was reading,
+ * and gives body the system fallbacks it was missing.
+ */
+
+:root {
+  --body-font-stack: "Inria Sans", system-ui, -apple-system, sans-serif;
+  --code-font-stack: 'Fira Code', 'FiraCode', 'JuliaMono', 'Julia Mono', 'Noto Sans Math', 'JetBrains Mono', 'IBM Plex Mono', 'SFMono-Regular', 'SF Mono', 'Menlo', monospace;
+
+  /* The ligature pair that was repeated, in slightly different subsets, on
+     body, pre, pre.code-block, img.tex-diagram and .verso-snippet. */
+  --ligatures: common-ligatures contextual discretionary-ligatures historical-ligatures;
+  --ligature-features: "calt" 1, "liga" 1, "dlig" 1, "hlig" 1;
+}

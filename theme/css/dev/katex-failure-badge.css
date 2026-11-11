@@ -1,0 +1,24 @@
+/*
+ * Dev-only: flags math the browser could not render. Localhost only.
+ */
+
+/* Localhost-only badge from theme/dev/javascript-source/forester.ts: KaTeX
+   failed on some formula and auto-render silently dropped the raw TeX into the
+   page. Hover for the messages, click to dismiss. The build gate
+   (scripts/build/stages/katex-check.ts) is the real enforcement; this is for
+   the `just serve` loop, where no build has run yet. */
+.katex-failure-badge {
+  position: fixed;
+  inset-inline-end: 1rem;
+  inset-block-end: 1rem;
+  z-index: var(--z-dev-badge);
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--radius-dev-badge);
+  border: 1px solid var(--danger-color);
+  background: var(--danger-color);
+  color: var(--on-danger-color);
+  font-family: ui-monospace, monospace;
+  font-size: 0.78rem;
+  cursor: pointer;
+  box-shadow: var(--shadow-dev-badge);
+}

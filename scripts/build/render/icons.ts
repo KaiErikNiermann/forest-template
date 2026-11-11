@@ -54,6 +54,13 @@ export const SHARE_ICON = lucide(
     '<line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   "lucide-share-2",
 );
+// lucide-code-xml: the "jump to this tree's source" affordance, sized to match
+// SHARE_ICON so the two sit level in a header.
+export const SOURCE_ICON = lucide(
+  14,
+  '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
+  "lucide-code-xml",
+);
 export const EYE_ICON = lucide(
   18,
   '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/>' +

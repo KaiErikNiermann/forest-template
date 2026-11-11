@@ -1,0 +1,29 @@
+/*
+ * Honour prefers-reduced-motion across the whole theme.
+ *
+ * This used to cover the TOC drawer and nothing else, while 20 other transition
+ * declarations — code toolbars, hover popovers, comment cards, page controls,
+ * the image filter, the grid — animated regardless of the setting. One rule
+ * covers all of them, including anything added later and anything in the
+ * third-party sheets.
+ *
+ * The !important is the deliberate exception to this theme's no-!important
+ * rule, and it is safe from the layer subtlety that usually makes !important
+ * hard to reason about: layer order only decides between two important
+ * declarations, and no transition anywhere in this build — ours, KaTeX's or
+ * Verso's — is important. So this beats all of them from any layer.
+ *
+ * Not `transition: none`: a zero-length transition still fires transitionend,
+ * which scripts that wait for it (the drawer's, the modal's) rely on.
+ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

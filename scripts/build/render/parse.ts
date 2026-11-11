@@ -131,13 +131,16 @@ const parseComment = (el: XElement): Content => {
 };
 
 const parseResource = (el: XElement): Content => {
-  const content = elementChildren(el).find((c) => qname(c.name).local === "resource-content");
-  const isLatex = elementChildren(el).some(
+  const kids = elementChildren(el);
+  const content = kids.find((c) => qname(c.name).local === "resource-content");
+  const sources = kids.filter(
     (c) => qname(c.name).local === "resource-source" && c.attributes["type"] === "latex",
   );
+  const body = sources.find((c) => c.attributes["part"] === "body");
   return {
     type: "resource",
-    isLatex,
+    isLatex: sources.length > 0,
+    latexBody: body ? childText(body) : undefined,
     content: content ? parseContentNodes(content.children) : [],
   };
 };
@@ -153,7 +156,6 @@ const parseFrontmatter = (fm: XElement): Frontmatter => {
   let displayUri: string | undefined;
   let number: string | undefined;
   let date: FrDate | undefined;
-  let sourcePath: string | undefined;
   const authors: Content[][] = [];
   const contributors: Content[][] = [];
   const metas: FrMeta[] = [];
@@ -176,7 +178,9 @@ const parseFrontmatter = (fm: XElement): Frontmatter => {
       }
       case "number": { number = childText(child); break;
       }
-      case "source-path": { sourcePath = childText(child); break;
+      // <fr:source-path> is emitted only under --dev and holds an absolute path;
+      // nothing renders it (see content.ts), so it is accepted and dropped.
+      case "source-path": { break;
       }
       case "date": { date = parseDate(child); break;
       }
@@ -199,7 +203,7 @@ const parseFrontmatter = (fm: XElement): Frontmatter => {
     }
   }
 
-  return { titleText, title, taxon, uri, route, displayUri, number, date, authors, contributors, metas, sourcePath };
+  return { titleText, title, taxon, uri, route, displayUri, number, date, authors, contributors, metas };
 };
 
 const parseDate = (el: XElement): FrDate => {

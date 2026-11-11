@@ -344,3 +344,66 @@ test("a style meta on a figure overrides its inline embed flags", () => {
   // align=right + width=40 both win, both on the img
   assert.match(html, /<img src="\/notes\/abc\.png"[^>]*style="width:40%;margin-left:auto;margin-right:0;"/);
 });
+
+// --- scalable LaTeX figures (\texfig / \ltexfig → figure.tex-figure) --------
+
+const resource = (body: string, src = "/notes/deadbeef.svg"): string =>
+  `<fr:resource hash="deadbeef"><fr:resource-content><html:img src="${src}" /></fr:resource-content>` +
+  String.raw`<fr:resource-source type="latex" part="preamble">\usepackage{tikz}</fr:resource-source>` +
+  `<fr:resource-source type="latex" part="body">${body}</fr:resource-source></fr:resource>`;
+const texfig = (body: string): string => `<html:figure>${resource(body)}</html:figure>`;
+const ltexfig = (body: string, url = "https://q.uiver.app/#q=x"): string =>
+  `<html:figure><html:a href="${url}" target="_blank" class="quiver-link">${resource(body)}</html:a></html:figure>`;
+const TIKZ = String.raw`\begin{tikzpicture}\draw (0,0) -- (1,1);\end{tikzpicture}`;
+const figId = (html: string): string => html.match(/data-style-id="(fig-[a-z\d]+)"/)![1]!;
+
+test("a LaTeX figure gets a body-derived data-style-id and its img the tex-diagram class", () => {
+  const html = renderForesterXml(doc('<fr:title text="R">R</fr:title>', texfig(TIKZ)));
+  assert.match(html, /<figure class="tex-figure" data-style-id="fig-[a-z\d]+"/);
+  assert.match(html, /<img src="\/notes\/deadbeef\.svg" class="tex-diagram">/);
+  // A different diagram is a different id.
+  const other = renderForesterXml(doc('<fr:title text="R">R</fr:title>',
+    texfig(String.raw`\begin{tikzpicture}\draw (0,0) circle (1);\end{tikzpicture}`)));
+  assert.notEqual(figId(html), figId(other));
+});
+
+test("the figure id ignores comments, whitespace and the preamble", () => {
+  // Reflowing a tikzpicture or annotating it must not orphan its saved width;
+  // neither may a \usepackage line landing in the shared preamble.
+  const plain = renderForesterXml(doc('<fr:title text="R">R</fr:title>', texfig(TIKZ)));
+  const fussed = renderForesterXml(doc('<fr:title text="R">R</fr:title>', texfig(
+    "  % the diagonal\n  \\begin{tikzpicture}\\draw (0,0) -- (1,1);\n  \\end{tikzpicture}  ")));
+  assert.equal(figId(plain), figId(fussed));
+  const repreambled = renderForesterXml(doc('<fr:title text="R">R</fr:title>',
+    texfig(TIKZ).replace(String.raw`\usepackage{tikz}`, String.raw`\usepackage{tikz}\usetikzlibrary{calc}`)));
+  assert.equal(figId(plain), figId(repreambled));
+});
+
+test("a style meta scales a LaTeX figure's img by width, leaving the height to CSS", () => {
+  const id = figId(renderForesterXml(doc('<fr:title text="R">R</fr:title>', texfig(TIKZ))));
+  const html = renderForesterXml(doc(
+    `<fr:title text="R">R</fr:title><fr:meta name="style:${id}">width=65</fr:meta>`,
+    texfig(TIKZ),
+  ));
+  assert.match(html, /<img src="\/notes\/deadbeef\.svg" class="tex-diagram" style="width:65%;">/);
+  assert.match(html, /data-style="width=65"/);   // seeds the dev UI's state
+  assert.doesNotMatch(html, /<figure[^>]* style=/); // the figure itself stays unstyled
+});
+
+test("a scaled quiver figure sizes the anchor and lets the img fill it", () => {
+  // The anchor is an inline-block, so a percentage on the img would resolve
+  // against the anchor's shrink-wrapped (intrinsic) width, not the text column.
+  const id = figId(renderForesterXml(doc('<fr:title text="R">R</fr:title>', ltexfig(TIKZ))));
+  const html = renderForesterXml(doc(
+    `<fr:title text="R">R</fr:title><fr:meta name="style:${id}">width=50</fr:meta>`,
+    ltexfig(TIKZ),
+  ));
+  assert.match(html, /<a href="[^"]*" target="_blank" class="quiver-link" style="width:50%;">/);
+  assert.match(html, /<img src="\/notes\/deadbeef\.svg" class="tex-diagram" style="width:100%;">/);
+});
+
+test("an unstyled LaTeX figure carries no inline width at all", () => {
+  const html = renderForesterXml(doc('<fr:title text="R">R</fr:title>', texfig(TIKZ)));
+  assert.doesNotMatch(html, /style="width:/);
+  assert.doesNotMatch(html, /data-style=/);
+});

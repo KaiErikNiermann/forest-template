@@ -193,21 +193,64 @@ export const renderSection = (tree: FrTree, ctxIn: RenderContext): ElementConten
 const tocMainmatter = (nodes: readonly Content[], ctx: RenderContext): Element =>
   h("ul", { class: "block" }, childTrees(nodes).filter((t) => t.attrs["toc"] !== "false").map((t) => tocTree(t, ctx)));
 
+// Short labels for the TOC. Every entry's label shares one column, set in the
+// code font, so giving each known taxon a four-letter name lines the numbers up
+// as well as the titles. Shorter names are padded to the same width; taxa not
+// listed keep their full name.
+const TOC_TAXON_WIDTH = 4;
+const TOC_TAXON_LABELS: Readonly<Record<string, string>> = {
+  Algorithm: "algo",
+  Blog: "blog",
+  Conjecture: "conj",
+  Corollary: "coro",
+  Definition: "defn",
+  Example: "exmp",
+  Exercise: "exer",
+  Lemma: "lmma",
+  Notation: "notn",
+  Note: "note",
+  Person: "pers",
+  Problem: "prob",
+  Proof: "prf",
+  Proposition: "prop",
+  Quiz: "quiz",
+  Reference: "ref",
+  Remark: "rmrk",
+  Test: "test",
+  Theorem: "thrm",
+};
+
+const tocTaxonLabel = (taxon: string): string => {
+  const label = TOC_TAXON_LABELS[taxon];
+  return label === undefined ? taxon : label.padEnd(TOC_TAXON_WIDTH, NBSP);
+};
+
+// "defn 3.1." for a numbered entry; an unnumbered one (a proof, usually) gets
+// its bare label, without the padding or the dot that only precede a number.
+const tocLabel = (tree: FrTree, ctx: RenderContext, taxon: string | undefined): string => {
+  const label = taxonWithNumber(tree, ctx.index, taxon === undefined ? {} : { taxon });
+  const bare = (taxon ?? "").trimEnd();
+  return label.trimEnd() === bare ? bare : `${label}.`;
+};
+
 const tocTree = (tree: FrTree, ctx: RenderContext): Element => {
   const fm = tree.frontmatter;
   const id = ctx.index.idOf(tree);
   const titleString = deepText(fm.title);
+  const taxon = fm.taxon === undefined ? undefined : tocTaxonLabel(fm.taxon);
 
+  // The bullet carries no text: its dot and the tree's connector lines are
+  // drawn in CSS (features/toc.css), so it is named by aria-label instead.
   const bullet =
     fm.displayUri !== undefined && fm.route
-      ? h("a", { class: "bullet", href: fm.route, title: `${fm.titleText ?? ""}${NBSP}[${fm.displayUri}]` }, [text("■")])
-      : h("a", { class: "bullet", href: `#${id}`, title: titleString }, [text("■")]);
+      ? h("a", { class: "bullet", href: fm.route, title: `${fm.titleText ?? ""}${NBSP}[${fm.displayUri}]`, "aria-label": titleString }, [])
+      : h("a", { class: "bullet", href: `#${id}`, title: titleString, "aria-label": titleString }, []);
 
   return h("li", [
     bullet,
     h("span", { class: "link local", "data-target": `#${id}` }, [
-      h("span", { class: "taxon" }, [text(taxonWithNumber(tree, ctx.index, { suffix: `.${NBSP}` }))]),
-      ...renderContent(fm.title, ctx),
+      h("span", { class: "taxon" }, [text(tocLabel(tree, ctx, taxon))]),
+      h("span", { class: "toc-title" }, renderContent(fm.title, ctx)),
     ]),
     tocMainmatter(tree.mainmatter, ctx),
   ]);
@@ -236,7 +279,7 @@ const renderPage = (root: FrTree, ctx: RenderContext): Element => {
   body.push(h("div", { id: "grid-wrapper" }, grid));
 
   return h("html", { xmlns: "http://www.w3.org/1999/xhtml", "data-base-url": ctx.baseUrl }, [
-    renderHead(ctx.baseUrl, root.frontmatter.titleText ?? "", root.frontmatter.sourcePath),
+    renderHead(ctx.baseUrl, root.frontmatter.titleText ?? ""),
     h("body", body),
   ]);
 };

@@ -19,9 +19,16 @@
 % through to the TeX output *silently* — a late definition ships \notation{...}
 % straight to KaTeX with no warning.
 %
+% The expansion is wrapped in an extra TeX group so the whole thing is ONE atom.
+% Without it, `\htmlData` — a two-argument function — is what a super/subscript
+% grabs, and `^\N` fails to parse ("Got function '\htmlData' with no arguments
+% as superscript") instead of behaving like the `\mathbb{N}` the author wrote.
+% Every \notation macro is used in exponent position sooner or later, so the
+% brace belongs here rather than at each call site.
+%
 % Usage: \def\baire{\notation{my-symbol-tree}{\mathcal{B}\textrm{aire}}}
 %! sig \notation(id: @tree-id, body: content)
-\def\notation[id][body]{#{\htmlData{notation=\id}{\body}}}
+\def\notation[id][body]{#{{\htmlData{notation=\id}{\body}}}}
 
 % \comment{anchored}{note} — a margin "comment" / aside (Word-style). The first
 % arg is the prose span being commented on (rendered underlined inline); the
@@ -188,6 +195,8 @@
 \def\vvrt[x]{#{{\mathopen{}\left\lVert\x\right\rVert\mathclose{}}}}
 \def\gl[x]{#{{\mathopen{}\left\langle\x\right\rangle\mathclose{}}}}
 \def\floors[x]{#{{\mathopen{}\left\lfloor\x\right\rfloor\mathclose{}}}}
+\def\ciel[x]{#{{\mathopen{}\left\lceil\x\right\rceil\mathclose{}}}}
+\def\floor[x]{#{{\mathopen{}\lfloor\x\rfloor\mathclose{}}}}
 
 \def\baire{#{\mathcal{B}\textrm{aire}}}
 \def\Sub[arg1]{#{_{\arg1}}}
@@ -242,37 +251,37 @@
 \def\lam[x]{\lambda{\x}\mathpunct{.}}
 \def\inv{^{-1}}
 
-\def\Lim[arg1]{\operatorname{lim}_{\arg1}}
-\def\Colim[arg1]{\operatorname{colim}_{\arg1}}
+\def\Lim[arg1]{\operatorname{\textrm{lim}}_{\arg1}}
+\def\Colim[arg1]{\operatorname{\textrm{colim}}_{\arg1}}
 
 \def\C{#{\mathbb{C}}}
 
-\def\FinPow[X]{#{\mathcal{P}\Sub{\mathit{fin}}\prn{\X}}}
-\def\Psh{#{\operatorname{Pr}}}
+\def\FinPow[X]{#{\mathcal{P}\Sub{\textrm{fin}}\prn{\X}}}
+\def\Psh{#{\operatorname{\textrm{Pr}}}}
 
-\def\Tr{#{\operatorname{Tr}}}
-\def\argmax{#{\operatorname*{arg\,max}}}
-\def\argmin{#{\operatorname*{arg\,min}}}
+\def\Tr{#{\operatorname{\textrm{Tr}}}}
+\def\argmax{#{\operatorname*{\textrm{arg\,max}}}}
+\def\argmin{#{\operatorname*{\textrm{arg\,min}}}}
 \def\EX{#{\mathbb{E}}}
-\def\Var{#{\operatorname{Var}}}
-\def\Cov{#{\operatorname{Cov}}}
-\def\Bias{#{\operatorname{Bias}}}
-\def\Corr{#{\operatorname{Corr}}}
-\def\sd{#{\operatorname{sd}}}
-\def\se{#{\operatorname{se}}}
-\def\MSE{#{\operatorname{MSE}}}
-\def\RMSE{#{\operatorname{RMSE}}}
+\def\Var{#{\operatorname{\textrm{Var}}}}
+\def\Cov{#{\operatorname{\textrm{Cov}}}}
+\def\Bias{#{\operatorname{\textrm{Bias}}}}
+\def\Corr{#{\operatorname{\textrm{Corr}}}}
+\def\sd{#{\operatorname{\textrm{sd}}}}
+\def\se{#{\operatorname{\textrm{se}}}}
+\def\MSE{#{\operatorname{\textrm{MSE}}}}
+\def\RMSE{#{\operatorname{\textrm{RMSE}}}}
 
-\def\Bern{#{\operatorname{Bernoulli}}}
-\def\Binom{#{\operatorname{Binomial}}}
-\def\Poiss{#{\operatorname{Poisson}}}
-\def\Unif{#{\operatorname{Uniform}}}
-\def\Mult{#{\operatorname{Multinomial}}}
-\def\Dir{#{\operatorname{Dirichlet}}}
-\def\Beta{#{\operatorname{Beta}}}
-\def\Norm{#{\operatorname{Normal}}}
-\def\Logis{#{\operatorname{Logistic}}}
-\def\Lap{#{\operatorname{Laplace}}}
+\def\Bern{#{\operatorname{\textrm{Bernoulli}}}}
+\def\Binom{#{\operatorname{\textrm{Binomial}}}}
+\def\Poiss{#{\operatorname{\textrm{Poisson}}}}
+\def\Unif{#{\operatorname{\textrm{Uniform}}}}
+\def\Mult{#{\operatorname{\textrm{Multinomial}}}}
+\def\Dir{#{\operatorname{\textrm{Dirichlet}}}}
+\def\Beta{#{\operatorname{\textrm{Beta}}}}
+\def\Norm{#{\operatorname{\textrm{Normal}}}}
+\def\Logis{#{\operatorname{\textrm{Logistic}}}}
+\def\Lap{#{\operatorname{\textrm{Laplace}}}}
 
 \def\N{#{\mathbb{N}}}
 \def\Q{#{\mathbb{Q}}}
@@ -292,16 +301,19 @@
 \def\LC{#{\operatorname{\textrm{LC}}}}
 \def\multideg{#{\operatorname{\textrm{multideg}}}}
 
-\def\Mod{#{\operatorname*{\textbf{Mod}}}}
-\def\Set{#{\operatorname*{\textbf{Set}}}}
-\def\End{#{\operatorname*{\textbf{End}}}}
-\def\Aut{#{\operatorname*{\textbf{Aut}}}}
-\def\Ab{#{\operatorname*{\textbf{Ab}}}}
-\def\Vect{#{\operatorname*{\textbf{Vect}}}}
+\def\Mod{#{\operatorname*{\mathbf{Mod}}}}
+\def\Set{#{\operatorname*{\mathbf{Set}}}}
+\def\End{#{\operatorname*{\mathbf{End}}}}
+\def\Aut{#{\operatorname*{\mathbf{Aut}}}}
+\def\Ab{#{\operatorname*{\mathbf{Ab}}}}
+\def\Vect{#{\operatorname*{\mathbf{Vect}}}}
+\def\Grp{#{\operatorname*{\mathbf{Grp}}}}
+\def\Ring{#{\operatorname*{\mathbf{Ring}}}}
+\def\Top{#{\operatorname*{\mathbf{Top}}}}
 
-\def\cobs{#{\operatorname{obs}}}
-\def\csec{#{\operatorname{sec}}}
-\def\cpc{#{\operatorname{pc}}}
+\def\cobs{#{\operatorname{\textrm{obs}}}}
+\def\csec{#{\operatorname{\textrm{sec}}}}
+\def\cpc{#{\operatorname{\textrm{pc}}}}
 \def\sslist{#{\mathrel{\prec_s}}}
 \def\mand{#{\quad\text{ and }\quad}}
 \def\tpacons{#{T^{\text{PA}}_{\texttt{cons}}}}
@@ -353,18 +365,38 @@
 \def\im{#{\operatorname*{\textrm{im}}}}
 \def\ker{#{\operatorname*{\textrm{ker}}}}
 \def\Fix{#{\operatorname*{\textrm{Fix}}}}
+\def\fix{#{\operatorname*{\textrm{fix}}}}
 \def\Cl{#{\operatorname*{\textrm{Cl}}}}
 \def\Cn{#{\operatorname*{\textrm{Cn}}}}
 \def\Pow{#{\operatorname*{\mathcal{P}}}}
+\def\Borel{#{\operatorname*{\mathcal{B}}}}
 \def\Gal{#{\operatorname*{\textrm{Gal}}}}
 \def\dim{#{\operatorname*{\textrm{dim}}}}
 \def\mod{#{\operatorname*{\textrm{mod}}}}
 \def\deg{#{\operatorname*{\textrm{deg}}}}
 
 
+\def\st{#{\quad \textrm{such that}\quad }}
+
 \def\span{#{\operatorname*{\textrm{span}}}}
 \def\ann{#{\operatorname*{\textrm{ann}}}}
 \def\conv{#{\operatorname*{\textrm{conv}}}}
+
+% Operators that used to be spelled out as \operatorname in individual trees.
+% Declared once here so the shape is fixed in one place; \textrm puts them in
+% Libertinus like every operator above. \Subalg and \Cons avoid the names
+% \Sub (subscript) and \Con (\mathsf) already taken further up.
+\def\Frac{#{\operatorname{\textrm{Frac}}}}
+\def\Char{#{\operatorname{\textrm{char}}}}
+\def\Sg{#{\operatorname{\textrm{Sg}}}}
+\def\Subalg{#{\operatorname{\textrm{Sub}}}}
+\def\acl{#{\operatorname{\textrm{acl}}}}
+\def\rank{#{\operatorname{\textrm{rank}}}}
+\def\Cons{#{\operatorname{\textrm{Con}}}}
+\def\obj{#{\operatorname{\textrm{ob}}}}
+\def\mor{#{\operatorname{\textrm{mor}}}}
+\def\TC{#{\operatorname{\textrm{TC}}}}
+\def\ElemDiv{#{\operatorname{\textrm{ElemDiv}}}}
 
 \def\id{#{\operatorname*{\textrm{id}}}}
 \def\linpar{#{\mathbin{\bindnasrepma}}}
@@ -373,7 +405,7 @@
 \def\iid{#{\stackrel{\text{iid}}{\sim}}}
 \def\indep{#{\mathrel{\perp\mkern-9mu\perp}}}
 \def\given{#{\,\mid\,}}
-\def\pr{#{\operatorname{P}}}
+\def\pr{#{\operatorname{\textrm{P}}}}
 \def\like{#{\mathcal{L}}}
 \def\loglike{#{\ell}}
 \def\normpdf{#{\phi}}
@@ -430,8 +462,8 @@
 \def\defeq{#{\triangleq}}
 \def\po{#{\sqsubseteq}}
 \def\lrbrack[arg1]{#{\llbracket \arg1 \rrbracket}}
-\def\FV[arg1]{#{\operatorname{FV}(\arg1)}}
-\def\dom[arg1]{#{\operatorname{dom}(\arg1)}}
+\def\FV[arg1]{#{\operatorname{\textrm{FV}}(\arg1)}}
+\def\dom[arg1]{#{\operatorname{\textrm{dom}}(\arg1)}}
 \def\cf[arg1]{#{\texttt{\arg1}}}
 
 \def\citek[uid]{\let\escape[x]{\x}[\escape{[\uid]}](\uid)}

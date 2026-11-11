@@ -1,10 +1,10 @@
 import * as path from "node:path";
 import picomatch from "picomatch";
-import { match } from "ts-pattern";
 import { StageExecError, formatStageError, runSubprocess } from "./exec";
 import { makeFsBundle } from "./fs";
 import { hashFiles, hashShort } from "./hash";
 import { rootLogger } from "./log";
+import { makeReporter } from "./reporter";
 import type {
   RunOptions,
   RunResult,
@@ -108,7 +108,15 @@ const outputsExist = async (root: string, stage: Stage): Promise<boolean> => {
   return true;
 };
 
-const buildContext = (root: string, stage: Stage, verbose: boolean): StageContext => {
+/** A signal for read-only paths (dry-run) that never abort. */
+const NEVER_ABORTS = new AbortController().signal;
+
+const buildContext = (
+  root: string,
+  stage: Stage,
+  verbose: boolean,
+  signal: AbortSignal,
+): StageContext => {
   const stageLogger = rootLogger.child(stage.name);
   return {
     root,
@@ -121,7 +129,7 @@ const buildContext = (root: string, stage: Stage, verbose: boolean): StageContex
         verbose: opts?.verbose ?? verbose,
       }),
     fs: makeFsBundle(root),
-    signal: new AbortController().signal,
+    signal,
   };
 };
 
@@ -129,8 +137,9 @@ const runStage = async (
   root: string,
   stage: Stage,
   verbose: boolean,
+  signal: AbortSignal,
 ): Promise<StageOutcome> => {
-  const ctx = buildContext(root, stage, verbose);
+  const ctx = buildContext(root, stage, verbose, signal);
   const t0 = Date.now();
   try {
     const beforeHex = stage.cacheKey ? await stage.cacheKey(ctx) : await computeStageHash(root, stage);
@@ -175,19 +184,9 @@ const runStage = async (
   }
 };
 
-const formatOutcome = (o: StageOutcome): string =>
-  match(o)
-    .with({ kind: "cached" }, (x) => `  cache ${x.name.padEnd(14)} (${x.hashShort})`)
-    .with({ kind: "ran" }, (x) => `  ran   ${x.name.padEnd(14)} ${x.durationMs}ms (${x.hashShort})`)
-    .with({ kind: "skipped" }, (x) =>
-      match(x.reason)
-        .with({ kind: "no-inputs" }, () => `  skip  ${x.name.padEnd(14)} (no inputs)`)
-        .with({ kind: "upstream-failed" }, (r) => `  skip  ${x.name.padEnd(14)} (upstream ${r.upstream} failed)`)
-        .with({ kind: "not-in-only-filter" }, () => `  skip  ${x.name.padEnd(14)} (not in --only filter)`)
-        .exhaustive(),
-    )
-    .with({ kind: "failed" }, (x) => `  FAIL  ${x.name.padEnd(14)} ${formatStageError(x.error)}`)
-    .exhaustive();
+/** The one-line reason a stage failed, for the reporter to colour and place. */
+const describeFailure = (o: StageOutcome): string =>
+  o.kind === "failed" ? formatStageError(o.error) : "";
 
 /**
  * Print the topological plan + which stages would currently cache-hit.
@@ -198,7 +197,7 @@ export const printDryRun = async (root: string, registry: readonly Stage[]): Pro
   process.stdout.write("plan:\n");
   for (const s of stages) {
     const hex = s.cacheKey
-      ? await s.cacheKey(buildContext(root, s, false))
+      ? await s.cacheKey(buildContext(root, s, false, NEVER_ABORTS))
       : await computeStageHash(root, s);
     const cached = await readCachedHash(root, s.name);
     const hits = cached === hex && (await outputsExist(root, s));
@@ -242,6 +241,32 @@ export const runRegistry = async (
   const emit = opts.onProgress ?? (() => {});
   const log = rootLogger;
 
+  // One abort scope per run, tripped by Ctrl-C. Stages that own long-lived
+  // resources (math-layout's headless Chrome) poll `ctx.signal` and unwind
+  // through their own cleanup instead of being orphaned when Node exits.
+  const aborter = new AbortController();
+  const onInterrupt = (): void => {
+    // Installing a handler suppresses Node's default "die on SIGINT", so the
+    // second Ctrl-C has to do it — otherwise a stage that ignores its signal
+    // would make the build uninterruptible.
+    if (aborter.signal.aborted) {
+      log.error("interrupted again — exiting now");
+      process.exit(130);
+    }
+    log.warn("interrupted — unwinding running stages (Ctrl-C again to force quit)");
+    aborter.abort(new Error("build interrupted"));
+  };
+  process.on("SIGINT", onInterrupt);
+  process.on("SIGTERM", onInterrupt);
+
+  // The reporter counts progress over the stages this run was asked for, so a
+  // scoped rebuild reads [1/2] rather than [17/18].
+  const reporter = makeReporter(
+    stages.filter((s) => !only || only.has(s.name)).map((s) => s.name),
+    describeFailure,
+  );
+  const startedAt = Date.now();
+
   /** Final outcome for each stage, in declaration order. */
   const final = new Map<StageName, StageOutcome>();
   /** Names that already failed (their downstreams will be marked skipped). */
@@ -274,10 +299,24 @@ export const runRegistry = async (
       log.error("executor stalled — possible cycle escaped validation");
       break;
     }
+    // Named before the wave runs, so a long stage is visibly in flight rather
+    // than silence until it finishes.
+    reporter.waveStart(
+      wave
+        .filter((s) => !(only && !only.has(s.name)))
+        .filter((s) => !(s.manualOnly && (opts.skipManual ?? false) && !only?.has(s.name)))
+        .filter((s) => !failedUpstreamFor.has(s.name))
+        .map((s) => s.name),
+    );
     const results = await Promise.all(
       wave.map(async (s): Promise<StageOutcome> => {
         if (only && !only.has(s.name)) {
           return { kind: "skipped", name: s.name, reason: { kind: "not-in-only-filter" } };
+        }
+        // `only` naming a manual-only stage is an explicit request for it, so
+        // `--only math-layout --skip-manual` still runs it.
+        if (s.manualOnly && (opts.skipManual ?? false) && !only?.has(s.name)) {
+          return { kind: "skipped", name: s.name, reason: { kind: "manual-only" } };
         }
         if (failedUpstreamFor.has(s.name)) {
           const upstream = failedUpstreamFor.get(s.name);
@@ -289,12 +328,13 @@ export const runRegistry = async (
             };
           }
         }
-        return runStage(root, s, verbose);
+        return runStage(root, s, verbose, aborter.signal);
       }),
     );
     for (const r of results) {
       final.set(r.name, r);
       remaining.delete(r.name);
+      reporter.stageDone(r);
       emit(r);
       if (r.kind === "failed") propagateFailure(r.name);
     }
@@ -307,11 +347,10 @@ export const runRegistry = async (
     return { kind: "skipped", name: s.name, reason: { kind: "no-inputs" } };
   });
   const failed = outcomes.filter((o) => o.kind === "failed").length;
+  process.off("SIGINT", onInterrupt);
+  process.off("SIGTERM", onInterrupt);
 
-  // Final report
-  process.stderr.write("\nbuild report:\n");
-  for (const o of outcomes) process.stderr.write(formatOutcome(o) + "\n");
-  if (failed > 0) process.stderr.write(`\n${failed} stage(s) failed.\n`);
+  reporter.finish(outcomes, Date.now() - startedAt);
 
-  return { outcomes, failed };
+  return { outcomes, failed, interrupted: aborter.signal.aborted };
 };

@@ -1,0 +1,197 @@
+/*
+ * \comment — anchored phrases and the margin rail their cards lift into above
+ * 1080px, with a no-JS fallback list and a tap-to-reveal mobile mode.
+ */
+
+/* --- margin comments (\comment) ----------------------------------------- */
+
+.has-margin-comments {
+  --prose-w: 60ex;
+  --rail-gap: 3ex;
+  --rail-w: 26ex;
+}
+
+:root.has-margin-comments:not(.margin-comments-hidden) {
+  --article-column-w: calc(var(--prose-w) + var(--rail-gap) + var(--rail-w));
+}
+
+/* Anchored phrase: a subtle gray underline, emphasized with its card on hover. */
+
+/* Commented text is identified by a persistent subtle highlight (Notion-style),
+   NOT an underline — so the word marker never competes/misaligns with the SVG
+   connecting line (two different rasterizers fighting one row of pixels). */
+.comment-anchor {
+  background: var(--surface-hover);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background .12s ease;
+}
+
+.comment-anchor--active,
+.comment-anchor:hover,
+.comment-anchor:focus-visible {
+  background: color-mix(in srgb, var(--link-color) 16%, transparent);
+  outline: none;
+}
+
+.comment-anchor--flash {
+  background: color-mix(in srgb, var(--link-color) 30%, transparent);
+}
+
+/* No-JS fallback: the per-tree aside is a readable end-of-tree list. */
+.comments {
+  border-block-start: var(--border-hairline);
+  color: var(--muted-color);
+  font-size: .9em;
+  margin-block-start: 1.25em;
+  padding-block-start: .5em;
+}
+.comments > .comment-card { margin: .5em 0; }
+
+/* With JS the fallback list is hidden; cards lift into the margin rail. */
+.has-margin-comments .comments { display: none; }
+
+@media (min-width: 1080px) {
+  /* The rail is absolutely positioned and doesn't grow the article, so force the
+     article to prose+gap+rail width — otherwise it shrinks to the narrowed prose
+     and the rail spills outside (and gets clipped by the body's overflow). */
+
+  /* `.comments-mobile` is the hidden / tap-to-reveal state (set by the toggle even
+     on wide screens) — let the prose reflow to full width when the rail is gone. */
+  .has-margin-comments article:not(.comments-mobile) {
+    inline-size: calc(var(--prose-w) + var(--rail-gap) + var(--rail-w));
+    max-inline-size: calc(var(--prose-w) + var(--rail-gap) + var(--rail-w));
+  }
+  .has-margin-comments article:not(.comments-mobile) > section { max-inline-size: var(--prose-w); }
+}
+
+.comments-layer {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(var(--prose-w) + var(--rail-gap));
+  inline-size: var(--rail-w);
+  block-size: 100%;
+  pointer-events: none; /* cards re-enable it */
+  z-index: var(--z-raised);
+}
+.comments-mobile .comments-layer { display: none; }
+
+/* Each commented paragraph is a scrollbox: a clip viewport over a stack of its
+   cards, windowed by a JS-set translateY (discrete card hops, no transition). */
+.comment-group {
+  position: absolute;        /* top/height set inline by JS (the paragraph's band) */
+  inset-inline-start: 0;
+  inline-size: 100%;
+  pointer-events: auto;      /* re-enable over the pointer-events:none layer */
+}
+
+.comment-clip {
+  position: relative;
+  block-size: 100%;
+  overflow: hidden;
+
+  /* Horizontal padding keeps the cards' 1px side borders clear of the clip edge:
+     `overflow:hidden` otherwise shaves the right border on fractional-DPR monitors
+     (so it's visible on some screens, gone on others). Vertical padding stays 0 so
+     the offsetTop window math is unaffected. */
+  padding: 0 2px;
+  box-sizing: border-box;
+}
+
+.comment-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;                 /* must match CARD_GAP in margin-comments.ts */
+  will-change: transform;
+}
+
+.comments-layer .comment-card {
+  position: static;
+  inline-size: 100%;
+  box-sizing: border-box;
+  pointer-events: auto;
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-inline-start: 2px solid var(--hr-color);
+  border-radius: var(--radius);
+  color: var(--muted-color);
+  font-size: .82em;
+  line-height: 1.45;
+  margin: 0;
+  padding: .5em .65em;
+  transition: border-color .15s, box-shadow .15s;
+}
+.comment-card p { margin: 0; }
+
+.comment-card--active {
+  border-inline-start-color: var(--muted-color);
+  box-shadow: var(--shadow-card);
+}
+
+/* Jump-to-card flash (mirrors the anchor --flash). */
+.comment-card--flash {
+  border-inline-start-color: var(--link-color);
+  box-shadow: var(--shadow-card-flash);
+}
+
+.comment-backref {
+  color: var(--muted-color);
+  margin-inline-start: .35em;
+  text-decoration: none;
+}
+
+/* Connecting line — drawn entirely in the gutter, so it never crosses prose. */
+.comment-lines {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Dashed connecting line from the highlighted text to its margin card. */
+.comment-line { fill: none; stroke: var(--hr-color); stroke-width: 1; stroke-dasharray: 4 3; }
+.comment-line--active { stroke: var(--muted-color); }
+
+/* Subtle ↑N / ↓M accents: how many cards are hidden above/below the window.
+   Hidden (count 0) ⇒ the paragraph looks like any other. Click to step. */
+.comment-accent {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: .2em;
+  background: var(--surface-hover);
+  border: var(--border-hairline);
+  border-radius: var(--radius-pill);
+  color: var(--muted-color);
+  cursor: pointer;
+  font: inherit;
+  font-size: .68em;
+  line-height: 1;
+  padding: .15em .5em;
+  z-index: var(--z-sticky);
+}
+.comment-accent--up { inset-block-start: -.6em; }
+.comment-accent--down { inset-block-end: -.6em; }
+.comment-accent[hidden] { display: none; }
+
+.comment-accent:hover,
+.comment-accent:focus-visible {
+  background: var(--bg-color);
+  color: var(--text-color);
+  border-color: var(--muted-color);
+  outline: none;
+}
+
+/* Mobile: tap an underline to reveal the note inline beneath its paragraph. */
+.comment-reveal { margin: .4em 0 .8em; }
+
+.comment-reveal .comment-card {
+  position: static;
+  inline-size: auto;
+  font-size: .9em;
+}

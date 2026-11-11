@@ -6,6 +6,7 @@
  *   tsx scripts/build.ts --watch        # watch + auto-rebuild affected stages
  *   tsx scripts/build.ts --dry-run      # print plan + predicted cache hits
  *   tsx scripts/build.ts --only verso   # comma-separated subset
+ *   tsx scripts/build.ts --with-manual  # also run manual-only stages (math-layout)
  *   tsx scripts/build.ts --graph        # emit graphviz dot
  *   tsx scripts/build.ts --verbose      # stream subprocess stdout
  */
@@ -19,6 +20,7 @@ import { watch } from "./build/watch";
 type Cli = Readonly<{
   mode: "build" | "watch" | "dry-run" | "graph";
   only: readonly StageName[] | null;
+  skipManual: boolean;
   verbose: boolean;
 }>;
 
@@ -37,6 +39,10 @@ const parseOnly = (raw: string): readonly StageName[] => {
 const parseArgv = (argv: readonly string[]): Cli => {
   let mode: Cli["mode"] = "build";
   let only: readonly StageName[] | null = null;
+  // Manual-only stages are opt-in: they are advisory checks that cost orders of
+  // magnitude more than the rest of the build, so an edit→rebuild loop must not
+  // pay for them. `--only <stage>` still names one explicitly.
+  let skipManual = true;
   let verbose = false;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -52,6 +58,15 @@ const parseArgv = (argv: readonly string[]): Cli => {
     }
     case "--graph": {
     mode = "graph";
+    break;
+    }
+    case "--with-manual": {
+    skipManual = false;
+    break;
+    }
+    // Accepted for compatibility — skipping is now the default.
+    case "--skip-manual": {
+    skipManual = true;
     break;
     }
     case "--verbose": 
@@ -75,7 +90,7 @@ const parseArgv = (argv: readonly string[]): Cli => {
     }
     }
   }
-  return { mode, only, verbose };
+  return { mode, only, skipManual, verbose };
 };
 
 const main = async (): Promise<number> => {
@@ -83,6 +98,7 @@ const main = async (): Promise<number> => {
   const cli = parseArgv(process.argv.slice(2));
   const baseOpts: RunOptions = {
     verbose: cli.verbose,
+    skipManual: cli.skipManual,
     ...(cli.only === null ? {} : { only: cli.only }),
   };
 
@@ -98,6 +114,7 @@ const main = async (): Promise<number> => {
     .with("watch", async () => {
       // Run once first, then watch.
       const result = await runRegistry(root, stages, baseOpts);
+      if (result.interrupted) return 130;
       if (result.failed > 0) {
         process.stderr.write("initial build had failures; entering watch anyway\n");
       }
@@ -106,6 +123,7 @@ const main = async (): Promise<number> => {
     })
     .with("build", async () => {
       const result = await runRegistry(root, stages, baseOpts);
+      if (result.interrupted) return 130;
       return result.failed > 0 ? 1 : 0;
     })
     .with(P.string, () => {

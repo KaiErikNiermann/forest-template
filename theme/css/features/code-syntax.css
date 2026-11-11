@@ -1,0 +1,98 @@
+/*
+ * Inline code, the highlight.js token palette — and img.tex-diagram, which
+ * sits here because it shares the inline-code box treatment.
+ */
+
+pre code {
+  background: transparent;
+  white-space: inherit;
+  padding: 0;
+
+  /* Neutralize the inline-code box below so it never leaks into code blocks. */
+  border: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
+code {
+  border: var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--surface-color);
+  font-family: var(--code-font-stack);
+
+  /* Match the optical size of the adjacent prose (mono runs large at 1em). */
+  font-size: 0.9em;
+  padding: 0.07em 0.32em;
+}
+
+img.tex-diagram {
+  display: block;
+  margin: 1.5rem auto;
+
+  /* Scalable by the dev styling UI, which writes an inline `width:<n>%`; the
+     height then follows the SVG's own aspect ratio. Box model kept exact so the
+     resize handle tracks the drawing's edge rather than a padding gutter. */
+  box-sizing: border-box;
+  block-size: auto;
+  max-inline-size: 100%;
+  padding: 0; /* override the global img padding, which would inset the drawing inside its width */
+  font-size: 0.9em;
+  white-space: pre;
+  font-family: var(--code-font-stack);
+  font-variant-ligatures: var(--ligatures);
+  font-feature-settings: var(--ligature-features);
+}
+
+code.hljs {
+  padding: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.hljs {
+  color: var(--text-color);
+  background: transparent;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--muted-color);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-builtin-name,
+.hljs-meta {
+  color: var(--code-keyword);
+}
+
+.hljs-string,
+.hljs-title,
+.hljs-code,
+.hljs-attr,
+.hljs-template-tag {
+  color: var(--code-string);
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-literal,
+.hljs-template-variable,
+.hljs-variable {
+  color: var(--code-number);
+}
+
+.hljs-function .hljs-title,
+.hljs-class .hljs-title,
+.hljs-function .hljs-params {
+  color: var(--code-function);
+}
+
+.hljs-section,
+.hljs-selector-id,
+.hljs-link {
+  color: var(--link-color);
+}

@@ -1,0 +1,26 @@
+/*
+ * ninja-keys, the command palette. It is a web component, so it is themed
+ * through the custom properties it reads rather than by selector.
+ */
+
+ninja-keys::part(ninja-action) {
+  white-space: nowrap;
+}
+
+/* Align the command palette (ninja-keys) with the site: our UI font + accent in
+   both modes, and our exact surfaces in dark (forester.ts toggles the built-in
+   `dark` class on the element in sync with the theme). */
+ninja-keys {
+  --ninja-font-family: 'Inria Sans', system-ui, sans-serif;
+  --ninja-accent-color: var(--link-color);
+}
+
+:root[data-theme='dark'] ninja-keys {
+  --ninja-modal-background: var(--bg-color);
+  --ninja-text-color: var(--text-color);
+  --ninja-secondary-text-color: var(--muted-color);
+  --ninja-secondary-background-color: var(--surface-color);
+  --ninja-selected-background: var(--surface-hover);
+  --ninja-overflow-background: var(--scrim-palette);
+  --ninja-placeholder-color: var(--muted-color);
+}

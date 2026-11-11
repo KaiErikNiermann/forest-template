@@ -1,0 +1,80 @@
+/*
+ * d3 figures: the SVG frame, its overlay controls, and the compile-failure
+ * state that replaces a silent blank box.
+ */
+
+/* Deliberately stays clipped even when focused: revealing it would reflow the
+   sentence it sits inside. The focus indicator is the outline drawn on the
+   symbol (.notation.is-active) plus the popover, which opens on focus. */
+
+/* ---------------------------------------------------------------------------
+ * d3 figures — mount points for \d3{name} (sidecar) and \d3inline (escape
+ * hatch). The runtime appends an <svg> (or whatever) into the <figure>; figures
+ * read colors from the site's CSS vars so they follow the dark/light toggle.
+ * ------------------------------------------------------------------------- */
+.d3-figure {
+  position: relative;
+  margin: 1.5rem 0;
+  inline-size: 100%;
+}
+
+/* Overlay controls (e.g. zoom "reset view"), top-right of the figure. */
+.d3-overlay-btn {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 28px;
+  block-size: 28px;
+  padding: 0;
+  color: var(--muted-color);
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius-figure);
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.d3-overlay-btn:hover,
+.d3-overlay-btn:focus-visible {
+  opacity: 1;
+  color: var(--link-color);
+  border-color: var(--link-color);
+}
+
+.d3-overlay-btn svg {
+  display: block;
+}
+
+.d3-figure > svg {
+  display: block;
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.d3-figure > figcaption {
+  margin-block-start: 0.4rem;
+  font-size: 0.85em;
+  color: var(--muted-color);
+  text-align: center;
+}
+
+/* The inline source carrier never renders. */
+.d3-figure > script {
+  display: none;
+}
+
+/* Surface render/compile failures instead of a silent blank box. */
+.d3-figure[data-d3-error]::after {
+  content: "[d3 figure error: " attr(data-d3-error) "]";
+  display: block;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--code-font-stack);
+  font-size: 0.8em;
+  color: var(--code-number);
+  border: 1px dashed var(--code-border-color);
+  border-radius: var(--radius);
+}

@@ -1,0 +1,17 @@
+/*
+ * The site logo in the page header.
+ */
+
+.logo {
+  font-weight: 1000;
+  font-size: 24px;
+}
+
+.logo a {
+  color: var(--muted-color);
+  text-decoration: none;
+}
+
+.logo a:hover {
+  color: var(--text-color);
+}

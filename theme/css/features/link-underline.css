@@ -1,0 +1,12 @@
+/*
+ * The underline treatment shared by local links and slugs.
+ */
+
+a.link.local,
+.link.local a,
+a.slug {
+  box-shadow: none;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--link-underline);
+ }

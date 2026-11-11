@@ -1,0 +1,50 @@
+/*
+ * Footnote markers and their hover preview. The preview is position:fixed and
+ * placed by footnotes.ts so it escapes every ancestor's overflow.
+ */
+
+.link.external {
+  text-decoration: underline;
+}
+
+.footnote {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+}
+
+.footnote-ref {
+  line-height: 0;
+}
+
+.footnote-ref a {
+  border-radius: var(--radius-sm);
+  color: var(--muted-color);
+  padding: 0 0.15em;
+  text-decoration: none;
+}
+
+.footnote-ref a:hover,
+.footnote-ref a:focus {
+  background-color: var(--surface-hover);
+  color: var(--text-color);
+  outline: none;
+}
+
+
+.footnote:hover .footnote-preview,
+.footnote:focus-within .footnote-preview {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+}
+
+.footnote-preview p {
+  margin-block-end: 0;
+}
+
+.footnotes {
+  color: var(--muted-color);
+  font-size: .92em;
+  margin-block-start: 1em;
+}

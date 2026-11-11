@@ -1,0 +1,23 @@
+/*
+ * The .error / .info badges.
+ */
+
+.error, .info {
+  border-radius: var(--radius-badge);
+  padding-inline-start: 3pt;
+  padding-inline-end: 3pt;
+  padding-block-start: 1pt;
+  padding-block-end: 2pt;
+  font-weight: bold;
+}
+
+.error {
+ background-color: var(--badge-error-bg);
+ color: var(--badge-fg);
+}
+
+
+.info {
+ background-color: var(--badge-info-bg);
+ color: var(--badge-fg);
+}

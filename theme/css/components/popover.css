@@ -1,0 +1,51 @@
+/*
+ * The hover popover, shared by footnote previews and symbol-reference previews.
+ *
+ * These were two rules of 29 declarations that differed in two of them. They
+ * are one rule now; the two differences live with their features, below this in
+ * the cascade.
+ *
+ * Filed in `components` rather than `features` deliberately: that puts it below
+ * both feature files, so features/footnotes.css and features/symref.css keep
+ * beating it without needing to be more specific than it.
+ *
+ * There is a third popover this cannot absorb — the tippy card in
+ * features/verso.css. It has to stay unlayered to beat Verso's own stylesheet,
+ * and pulling it into a layer here would silently unstyle it. It shares the
+ * --shadow-popover and --border-hairline tokens instead.
+ */
+
+.footnote-preview,
+.symref-preview {
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-color);
+  display: block;
+  font-size: .92em;
+  box-sizing: border-box;
+  line-height: 1.4;
+  max-inline-size: calc(100vi - 2rem);
+  min-inline-size: 18em;
+  opacity: 0;
+  overflow-wrap: break-word;
+  padding: .55em .7em;
+  pointer-events: none;
+
+  /* Fixed, and positioned by script at hover time. Absolute positioning inside
+     the marker put the box at the mercy of every ancestor's overflow —
+     `section.block` computes overflow-x to `auto`, `body` clips — which sliced
+     any preview reaching past its own subtree's edge. A fixed box escapes all
+     of that, and never contributes to a parent's scrollWidth. left/top are the
+     script's business; the reveal stays CSS's. */
+  position: fixed;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  transform: translateY(-.2em);
+  transition: opacity .14s ease, transform .14s ease, visibility .14s ease;
+  visibility: hidden;
+  white-space: normal;
+  inline-size: min(32em, calc(100vi - 2rem));
+  z-index: var(--z-popover);
+}

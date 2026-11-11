@@ -1,0 +1,40 @@
+/*
+ * Figures, quiver diagram links, and captions.
+ */
+
+figure {
+  text-align: center;
+
+  /* This !important is load-bearing and probably wrong. figure.embed (1.25em 0)
+     and .d3-figure (1.5rem 0) both declare margins that this silently defeats,
+     so embed and d3 figures sit flush against their surroundings rather than
+     with the spacing their own files ask for. Removing it is a visual change,
+     which is why it is still here: it needs a decision, not a refactor. */
+  margin: 0 !important;
+}
+
+/* Clickable quiver diagram links */
+a.quiver-link {
+  /* A scaled \ltexfig sizes the ANCHOR (see sizeTexFigure in render/content.ts),
+     so it needs the box model of the thing being sized. */
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  display: inline-block;
+  text-decoration: none;
+  border-radius: var(--radius);
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+a.quiver-link:hover {
+  background-color: var(--surface-hover);
+  box-shadow: var(--ring-hover);
+}
+
+a.quiver-link img {
+  cursor: pointer;
+}
+
+figcaption {
+  font-style: italic;
+  padding: 3px;
+}

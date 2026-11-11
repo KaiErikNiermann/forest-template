@@ -1,0 +1,108 @@
+/*
+ * Fenced code blocks and the copy-button toolbar that appears on hover.
+ */
+
+pre {
+  margin: 1.5em 0;
+  border-radius: var(--radius);
+  background-color: var(--surface-color);
+  padding: 1.1em;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-family: var(--code-font-stack);
+  font-variant-ligatures: var(--ligatures);
+  font-feature-settings: var(--ligature-features);
+  text-rendering: optimizeLegibility;
+}
+
+pre.code-block {
+  font-family: var(--code-font-stack);
+  font-size: 0.90rem;
+  padding: 1.1em;
+  margin: 1.6em 0;
+  line-height: 1.55;
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background-color: var(--surface-color);
+  border-radius: var(--radius-lg);
+  border: var(--border-hairline);
+  box-shadow: var(--shadow-code);
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: normal;
+  tab-size: 2;
+  scrollbar-gutter: stable both-edges;
+  font-variant-ligatures: var(--ligatures);
+  font-feature-settings: var(--ligature-features);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+pre.code-block code {
+  display: block;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-family: inherit;
+}
+
+.code-toolbar {
+  position: absolute;
+  inset-block-start: 0.55em;
+  inset-inline-end: 0.55em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  z-index: var(--z-raised);
+}
+
+pre.code-block:hover .code-toolbar,
+pre.code-block:focus-within .code-toolbar,
+.code-toolbar:focus-within {
+  opacity: 1;
+}
+
+.code-copy-btn {
+  inline-size: 28px;
+  block-size: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  background: var(--surface-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  color: var(--muted-color);
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.code-copy-btn svg {
+  inline-size: 14px;
+  block-size: 14px;
+  display: block;
+}
+
+.code-copy-btn:hover {
+  color: var(--text-color);
+  border-color: var(--text-color);
+}
+
+.code-copy-btn.copied {
+  color: var(--success-color);
+  border-color: var(--success-border);
+}
+
+.code-stub {
+  display: inline;
+  color: var(--muted-color);
+  font-style: italic;
+  font-family: inherit;
+}

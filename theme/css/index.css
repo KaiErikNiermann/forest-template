@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: CC0-1.0 */
+
+/*
+ * The stylesheet entry point. `bundle-css` (scripts/build/stages/bundle-css.ts)
+ * resolves the imports below with esbuild and writes the result to
+ * theme/style.css, which theme-sync then copies into output/notes/ — exactly the
+ * shape bundle-js already uses for theme/forester.js.
+ *
+ * IMPORT ORDER IS CASCADE ORDER. Within a layer, later wins, so this list is not
+ * cosmetic and is not alphabetical: it reproduces the order the rules were in
+ * when this was one file, which is why the split was provably a no-op. Adding a
+ * file means deciding where in the cascade it belongs, not appending to the end.
+ *
+ * Box-model properties are written logically (padding-inline-start, inset-block-end,
+ * inline-size, text-align: start) rather than physically. In a horizontal-tb LTR
+ * document the two are identical — proven, not assumed: converting them left all 78
+ * screenshots byte-identical and moved exactly one computed value, `text-align`
+ * from `left` to `start`. The one pair kept physical is overflow-x/overflow-y,
+ * because overflow-inline/overflow-block are not implemented across engines.
+ */
+
+/* The cascade order — must be first, so it is what establishes the layers. */
+@import url("./layers.css");
+
+/* Third-party CSS, pulled into the bottom layer so our rules beat it. */
+@import url("../katex.min.css") layer(vendor);
+
+/* Fonts. */
+@import url("./vendor/fonts.css") layer(vendor);
+@import url("./features/katex-fonts.css") layer(features);
+
+/* Design tokens — everything below reads these. */
+@import url("./tokens/color.css") layer(tokens);
+@import url("./tokens/type.css") layer(tokens);
+@import url("./tokens/scale.css") layer(tokens);
+
+/* Element defaults. */
+@import url("./base/reset.css") layer(base);
+
+/* Math and code. */
+@import url("./features/math.css") layer(features);
+@import url("./features/code-block.css") layer(features);
+@import url("./features/code-modal.css") layer(features);
+@import url("./features/code-syntax.css") layer(features);
+@import url("./base/typography.css") layer(base);
+
+/* Page frame and the tree card. */
+@import url("./chrome/logo.css") layer(chrome);
+@import url("./features/tree-metadata.css") layer(features);
+@import url("./layout/grid.css") layer(layout);
+@import url("./features/tree-details.css") layer(features);
+@import url("./features/toc.css") layer(features);
+@import url("./features/block.css") layer(features);
+
+/* Shared components, below the features that specialise them. */
+@import url("./components/popover.css") layer(components);
+
+/* Content features, in the order they were written. */
+@import url("./features/footnotes.css") layer(features);
+@import url("./features/artifacts.css") layer(features);
+@import url("./features/embeds.css") layer(features);
+@import url("./features/margin-comments.css") layer(features);
+@import url("./features/symref.css") layer(features);
+@import url("./features/notation.css") layer(features);
+@import url("./features/d3.css") layer(features);
+
+/* No layer(), deliberately — this file must outrank every layer to beat the
+   unlayered Verso stylesheets. See its header and layers.css. */
+@import url("./features/verso.css");
+@import url("./features/footnote-list.css") layer(features);
+@import url("./features/link-underline.css") layer(features);
+
+/* Page chrome. */
+@import url("./chrome/page-controls.css") layer(chrome);
+@import url("./chrome/toc-drawer.css") layer(chrome);
+@import url("./chrome/theme-toggle.css") layer(chrome);
+@import url("./chrome/command-palette.css") layer(chrome);
+
+/* Tables and the long tail. */
+@import url("./features/tables.css") layer(features);
+@import url("./base/misc.css") layer(base);
+@import url("./features/citations.css") layer(features);
+@import url("./base/elements.css") layer(base);
+@import url("./features/dark-overrides.css") layer(features);
+@import url("./features/figures.css") layer(features);
+@import url("./base/prose.css") layer(base);
+@import url("./components/badge.css") layer(components);
+
+/* A user preference that must outrank everything, including the vendor sheets. */
+@import url("./base/reduced-motion.css") layer(motion);
+
+/* Dev-only, localhost. */
+@import url("./dev/katex-failure-badge.css") layer(dev);

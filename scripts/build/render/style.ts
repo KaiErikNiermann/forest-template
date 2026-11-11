@@ -72,6 +72,25 @@ export const collectStyles = (metas: readonly FrMeta[]): Map<string, StyleSpec> 
   return out;
 };
 
+/**
+ * The style id of a LaTeX figure: a hash of its OWN body, never the preamble
+ * that `\texfig` splices in front of it (forester's `fr:resource` hash covers
+ * both, so a `\usetikzlibrary` line would otherwise silently orphan every
+ * saved figure width in the forest). Comments and whitespace are normalised
+ * away first, so reflowing or annotating a tikzpicture keeps its width.
+ */
+export const texFigureStyleId = (latexBody: string): string =>
+  `fig-${stableHash(normalizeTex(latexBody))}`;
+
+/**
+ * Strip unescaped `%` comments and ALL whitespace. Two figures can only collide
+ * by being the same figure re-indented, which is exactly the point: the id has
+ * to survive reflowing a tikzpicture. The result is only ever hashed, never
+ * re-read as LaTeX, so joining tokens is harmless.
+ */
+const normalizeTex = (body: string): string =>
+  body.replaceAll(/(^|[^\\])%[^\n]*/g, "$1").replaceAll(/\s+/g, "");
+
 /** FNV-1a (32-bit) → base36; deterministic, dependency-free, stable per input. */
 export const stableHash = (input: string): string => {
   let h = 0x81_1C_9D_C5;

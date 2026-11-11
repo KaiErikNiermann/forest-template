@@ -1,0 +1,234 @@
+/*
+ * The per-tree attachments panel: a collapsible file tree with per-file notes,
+ * download and back-reference actions.
+ */
+
+/* --- artifacts (per-tree attachments: subtle expandable file-tree) -------- */
+
+.artifacts {
+  border-block-start: var(--border-hairline);
+  color: var(--muted-color);
+  font-size: .92em;
+  margin-block-start: 1.25em;
+  padding-block-start: .5em;
+}
+
+.artifacts > summary.artifacts-summary {
+  cursor: pointer;
+  font-weight: 600;
+  letter-spacing: .01em;
+  list-style: none;
+  user-select: none;
+}
+
+.artifacts > summary.artifacts-summary::marker,
+.artifacts > summary.artifacts-summary::-webkit-details-marker,
+.artifact-folder-group > summary::marker,
+.artifact-folder-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.artifacts > summary.artifacts-summary::before,
+.artifact-folder-group > summary::before {
+  content: "▸";
+  display: inline-block;
+  margin-inline-end: .4em;
+  transition: transform .12s ease;
+}
+
+.artifacts[open] > summary.artifacts-summary::before,
+.artifact-folder-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.artifact-tree,
+.artifact-subtree {
+  list-style: none;
+  margin: .35em 0 0;
+  padding-inline-start: 1.1em;
+}
+
+.artifact-folder > .artifact-folder-group > summary {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: .35em;
+}
+
+/* The caret is a flex item now, so `gap` provides its spacing. */
+.artifact-folder-group > summary::before {
+  margin-inline-end: 0;
+}
+
+/* A file row is a positioning context for its action cluster; its content is a
+   single-line head plus (optionally) a tap-to-reveal note region beneath it. */
+.artifact-row {
+  position: relative;
+  border-radius: var(--radius);
+}
+
+.artifact-row:target {
+  background-color: var(--surface-hover);
+}
+
+/* Always-visible single line: icon + name (+ a "note" disclosure if there's one). */
+.artifact-head {
+  display: flex;
+  align-items: center;
+  gap: .4em;
+  line-height: 1.5;
+  padding: .05em .25em;
+  padding-inline-end: 3.4em;        /* reserve room for the absolute action cluster */
+}
+
+summary.artifact-head {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.artifact-head::marker,
+summary.artifact-head::-webkit-details-marker {
+  display: none;
+}
+
+.artifact-icon {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--muted-color);
+  display: inline-flex;
+  user-select: none;
+}
+
+.artifact-icon svg {
+  display: block;
+  inline-size: 15px;
+  block-size: 15px;
+}
+
+.artifact-name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The "note" disclosure affordance; its caret rotates when the note is open. */
+.artifact-note-hint {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: .2em;
+  color: var(--muted-color);
+  font-size: .82em;
+  user-select: none;
+}
+
+.artifact-note-hint::after {
+  content: "▸";
+  font-size: .9em;
+  transition: transform .12s ease;
+}
+
+.artifact-entry[open] .artifact-note-hint::after {
+  transform: rotate(90deg);
+}
+
+.artifact-note-hint:hover {
+  color: var(--text-color);
+}
+
+/* Revealed note: a markdown-blockquote-style indented region under the file, so
+   long filenames and long notes each get their own space. */
+.artifact-note-body {
+  margin: .15em 0 .45em 1.7em;
+  padding-inline-start: .7em;
+  border-inline-start: 2px solid var(--code-border-color);
+  color: var(--muted-color);
+  font-size: .9em;
+  line-height: 1.5;
+}
+
+.artifact-note-body > p {
+  margin: 0;
+}
+
+.artifact-note-body > p + p,
+.artifact-note-body > .artifact-source {
+  margin-block-start: .35em;
+}
+
+.artifact-note-body > .artifact-source {
+  display: block;
+}
+
+/* Action cluster (download + backref), pinned to the row's first line. */
+.artifact-actions {
+  position: absolute;
+  inset-block-start: .05em;
+  inset-inline-end: .25em;
+  display: flex;
+  align-items: center;
+  gap: .1em;
+  block-size: 1.5em;
+}
+
+.artifact-download,
+.artifact-backref {
+  border-radius: var(--radius-sm);
+  color: var(--muted-color);
+  display: inline-flex;
+  align-items: center;
+  padding: 0 .2em;
+  text-decoration: none;
+}
+
+.artifact-download svg {
+  display: block;
+  inline-size: 15px;
+  block-size: 15px;
+}
+
+.artifact-backref {
+  opacity: 0;
+}
+
+.artifact-row:hover .artifact-backref,
+.artifact-row:target .artifact-backref,
+.artifact-entry[open] ~ .artifact-actions .artifact-backref {
+  opacity: 1;
+}
+
+.artifact-download:hover,
+.artifact-download:focus,
+.artifact-backref:hover,
+.artifact-backref:focus {
+  background-color: var(--surface-hover);
+  color: var(--text-color);
+  outline: none;
+}
+
+.artifact-ref {
+  line-height: 0;
+}
+
+.artifact-ref a {
+  border-radius: var(--radius-sm);
+  color: var(--muted-color);
+  padding: 0 .15em;
+  text-decoration: none;
+}
+
+.artifact-ref a:hover,
+.artifact-ref a:focus {
+  background-color: var(--surface-hover);
+  color: var(--text-color);
+  outline: none;
+}
+
+/* Attachments-panel provenance chip ("from [N]") */
+.artifact-source {
+  color: var(--muted-color);
+  font-size: .92em;
+}

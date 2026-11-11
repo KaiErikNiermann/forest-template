@@ -1,0 +1,25 @@
+/*
+ * The end-of-tree footnote list (as distinct from the markers in
+ * features/footnotes.css).
+ */
+
+.footnotes hr {
+  margin-block-end: .75em;
+  margin-block-start: 1em;
+  inline-size: 35%;
+}
+
+.footnotes ol {
+  padding-block-end: 0;
+  padding-inline-start: 1.4em;
+}
+
+.footnotes li {
+  padding-inline-start: .15em;
+}
+
+.footnote-backref {
+  color: var(--muted-color);
+  margin-inline-start: .35em;
+  text-decoration: none;
+}

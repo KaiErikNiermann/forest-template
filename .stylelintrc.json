@@ -1,0 +1,129 @@
+{
+  "extends": [
+    "stylelint-config-standard"
+  ],
+  "plugins": [
+    "stylelint-declaration-strict-value"
+  ],
+  "ignoreFiles": [
+    "theme/style.css",
+    "theme/katex.min.css",
+    "output/**",
+    "node_modules/**"
+  ],
+  "rules": {
+    "declaration-no-important": true,
+    "no-duplicate-selectors": true,
+    "declaration-property-value-allowed-list": {
+      "z-index": [
+        "/^var\\(--z-/",
+        "0",
+        "auto"
+      ]
+    },
+    "custom-property-pattern": null,
+    "selector-class-pattern": null,
+    "no-descending-specificity": null,
+    "alpha-value-notation": null,
+    "color-function-notation": null,
+    "declaration-block-no-redundant-longhand-properties": null,
+    "font-family-name-quotes": null,
+    "media-feature-range-notation": null,
+    "value-keyword-case": null,
+    "declaration-block-no-duplicate-properties": [
+      true,
+      {
+        "ignore": [
+          "consecutive-duplicates-with-different-values"
+        ]
+      }
+    ],
+    "declaration-block-single-line-max-declarations": null,
+    "scale-unlimited/declaration-strict-value": [
+      [
+        "/color$/",
+        "fill",
+        "stroke",
+        "background",
+        "/^border-radius/",
+        "box-shadow"
+      ],
+      {
+        "ignoreValues": [
+          "currentColor",
+          "transparent",
+          "inherit",
+          "initial",
+          "unset",
+          "revert",
+          "none",
+          "auto",
+          "0",
+          "/^color-mix\\(/",
+          "/^light-dark\\(/"
+        ],
+        "ignoreFunctions": false,
+        "disableFix": true,
+        "message": "PC-1: this value belongs in theme/css/tokens/, referenced here as var(--...)"
+      }
+    ],
+    "comment-empty-line-before": [
+      "always",
+      {
+        "except": [
+          "first-nested"
+        ],
+        "ignore": [
+          "stylelint-commands"
+        ],
+        "ignoreComments": [
+          "/^ ?eslint-(disable|enable)/",
+          "/^ ?nosemgrep/"
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "theme/css/features/verso.css"
+      ],
+      "rules": {
+        "declaration-no-important": null
+      }
+    },
+    {
+      "files": [
+        "theme/css/features/figures.css"
+      ],
+      "rules": {
+        "declaration-no-important": null
+      }
+    },
+    {
+      "files": [
+        "theme/css/base/reduced-motion.css"
+      ],
+      "rules": {
+        "declaration-no-important": null
+      }
+    },
+    {
+      "files": [
+        "theme/css/tokens/scale.css"
+      ],
+      "rules": {
+        "declaration-property-value-allowed-list": null
+      }
+    },
+    {
+      "files": [
+        "theme/css/tokens/*.css",
+        "theme/css/vendor/*.css"
+      ],
+      "rules": {
+        "scale-unlimited/declaration-strict-value": null
+      }
+    }
+  ]
+}

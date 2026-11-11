@@ -1,0 +1,42 @@
+/*
+ * This forest's math fonts, imposed on KaTeX's own classes.
+ *
+ * These used to carry !important on every declaration, because katex.min.css
+ * was a separate <link> and an unlayered sheet beats anything we can write.
+ * It is now imported into the `vendor` layer (see layers.css), which sits below
+ * `features`, so these win on layer order alone.
+ */
+
+.katex {
+  font-size: 1.15em;
+  font-family: 'Euler Math', serif;
+}
+
+.katex .mathnormal {
+  font-family: 'Euler Math', serif;
+}
+
+.katex .texttt {
+  /* BUG, left as found: "monospace" is quoted, so it names a font family called
+     "monospace" rather than the generic keyword. Inconsolata is not bundled, so
+     this stack resolves to nothing and the text falls back to the inherited
+     font. Unquoting it is the fix and would change what \texttt renders in. */
+  /* eslint-disable css/font-family-fallbacks -- the bug above; the directive has
+     to span the stylelint comment, which is what -next-line would land on. */
+  /* stylelint-disable-next-line font-family-no-missing-generic-family-keyword */
+  font-family: "Inconsolata", "monospace";
+  /* eslint-enable css/font-family-fallbacks */
+  font-size: 0.75em;
+}
+
+/*
+ * \textit. katex.min.css gives .textit a font-style and no family, so it
+ * inherits the 'Euler Math' set on .katex above and the browser synthesises a
+ * slant of a MATHS font — while its siblings .textrm and .textbf are pointed at
+ * Libertinus Serif. Naming the family here reaches the real Libertinus Italic
+ * declared in vendor/fonts.css, which is also what the LaTeX figures now run
+ * their text in (\latex-preamble/text-font in trees/erct-latex-preamble.tree).
+ */
+.katex .textit {
+  font-family: 'Libertinus Serif', serif;
+}
