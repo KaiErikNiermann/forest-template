@@ -65,6 +65,7 @@ code.hljs {
 
 .hljs-keyword,
 .hljs-builtin-name,
+.hljs-built_in,
 .hljs-meta {
   color: var(--code-keyword);
 }
@@ -87,6 +88,8 @@ code.hljs {
 
 .hljs-function .hljs-title,
 .hljs-class .hljs-title,
+.hljs-title.function_,
+.hljs-title.class_,
 .hljs-function .hljs-params {
   color: var(--code-function);
 }

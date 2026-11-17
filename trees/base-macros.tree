@@ -412,6 +412,9 @@
 \def\normcdf{#{\Phi}}
 %! sig \codeblock(lang: @language, body: content)
 \def\codeblock[lang][body]{\<html:pre>[class]{code-block language-\lang}{\<html:code>[class]{language-\lang}{\body}}}
+% \code-block{lang}{code} is the name under which forester-pandoc hands over a fenced Markdown block that has a language; it is \codeblock under that name. A forest that converts Markdown can import this file in its pandoc prelude, or define the same one-line macro there.
+%! sig \code-block(lang: @language, code: content)
+\def\code-block[lang][code]{\codeblock{\lang}{\code}}
 
 % \verso[name] — placeholder for a Verso-rendered Lean snippet. The build
 % pipeline (scripts/build_verso.py + the inline-verso build stage) elaborates
