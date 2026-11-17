@@ -10,6 +10,9 @@ output/
 .tmp/
 theme/dev/.tmp/
 /build/
+# The build pipeline lives in scripts/build/: keep it tracked even when a
+# repository that embeds the forest ignores every `build/` directory.
+!/scripts/build/
 _tmp/
 .forester-logs/
 .rag/
