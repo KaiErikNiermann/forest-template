@@ -372,7 +372,9 @@ const renderHtml = (n: Html, ctx: RenderContext, link?: LinkCtx): Element => {
     if (res) return renderTexFigure(n, res, ctx);
   }
   if (n.ns === "html" && n.tag === "table" && /(^|\s)data-table(\s|$)/.test(n.attrs["class"] ?? "")) {
-    return renderStyledTable(n, ctx);
+    // A wide table scrolls inside this box instead of widening the page. The
+    // box is focusable so the keyboard can scroll it.
+    return h("div", { class: "table-scroll", tabindex: "0" }, [renderStyledTable(n, ctx)]);
   }
   // html:pre drops inter-tag whitespace when it only wraps elements, but keeps
   // its text (including CDATA, which the parser folds into text) as soon as any

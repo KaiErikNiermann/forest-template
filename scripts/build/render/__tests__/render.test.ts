@@ -291,6 +291,11 @@ test("an un-styled data-table gets a stable content-hash data-style-id", () => {
   assert.notEqual(idA, c.match(/data-style-id="(tbl-[a-z0-9]+)"/)?.[1]);
 });
 
+test("a data-table sits in a focusable scroll box", () => {
+  const html = renderForesterXml(doc('<fr:title text="R">R</fr:title>', table(TBL)));
+  assert.match(html, /<div class="table-scroll" tabindex="0"><table class="data-table"/);
+});
+
 test("a style meta applies align + width + a colgroup to its table", () => {
   // derive the id first, then style it
   const probe = renderForesterXml(doc('<fr:title text="R">R</fr:title>', table(TBL)));

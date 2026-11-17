@@ -42,6 +42,7 @@ td.macro-body {
   max-inline-size: 100%;
   font-size: 0.95em;
   font-variant-numeric: tabular-nums;
+  hyphens: manual;
   border-block-start: 2px solid var(--text-color);
   border-block-end: 2px solid var(--text-color);
 }
@@ -54,14 +55,70 @@ td.macro-body {
   border: 0;
 }
 
-/* Mid-rule: the strong line separating the header from the data rows. */
+/* Mid-rule: the strong line separating the header from the data rows. A header
+   stays on one line instead of wrapping word by word. */
 .data-table th {
+  white-space: nowrap;
   font-weight: 600;
   border-block-end: 1.25px solid var(--text-color);
 }
 
-/* Faint dividers between consecutive data rows (row 1 = header, row 2 = first
-   data row sits right under the mid-rule, so dividers start at row 3). */
-.data-table tr:nth-child(n + 3) td {
+/* Faint dividers between consecutive data rows. A table of bare rows has its
+   header as row 1 and the first data row, right under the mid-rule, as row 2, so
+   dividers start at row 3; a table with a <thead> has none above its first row. */
+.data-table:not(:has(thead)) tr:nth-child(n + 3) td,
+.data-table thead + tbody tr + tr td {
   border-block-start: 1px solid var(--hr-color);
+}
+
+/* ---------------------------------------------------------------------------
+ * Wide tables scroll inside the content column; the page never scrolls sideways.
+ * The renderer wraps every .data-table in .table-scroll. The table keeps the
+ * width its content needs (text columns wrap, header and number cells do not),
+ * so the wrapper only scrolls when even the narrowest layout is wider than the
+ * column. The wrapper owns the margin, so the table has none.
+ * ------------------------------------------------------------------------- */
+.table-scroll {
+  max-inline-size: 100%;
+  margin-block: 1.5rem;
+  overflow-x: auto;
+}
+
+.table-scroll:focus-visible {
+  outline: 2px solid var(--link-color);
+  outline-offset: 2px;
+}
+
+.table-scroll > .data-table {
+  margin: 0 auto;
+}
+
+/* A text column keeps a readable width: without a floor, a table too wide for
+   the column squeezes its labels down to one word per line. */
+.data-table td:not([data-align]) {
+  min-inline-size: 12rem;
+}
+
+/* Number columns line up on their end edge (tabular figures are set on the table). */
+.data-table [data-align="end"] {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.data-table [data-align="center"] {
+  text-align: center;
+}
+
+/* A ruled table: tinted header and a hairline between columns, for tables with
+   many columns, where the booktabs look leaves the eye nothing to follow. */
+.data-table[data-rules="grid"] th {
+  background-color: var(--surface-color);
+}
+
+.data-table[data-rules="grid"] :is(th, td) {
+  padding-inline: 0.75em;
+}
+
+.data-table[data-rules="grid"] :is(th, td) + :is(th, td) {
+  border-inline-start: var(--border-hairline);
 }

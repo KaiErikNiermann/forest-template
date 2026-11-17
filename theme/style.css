@@ -3153,6 +3153,8 @@
     max-inline-size: 100%;
     font-size: 0.95em;
     font-variant-numeric: tabular-nums;
+    -webkit-hyphens: manual;
+    hyphens: manual;
     border-block-start: 2px solid var(--text-color);
     border-block-end: 2px solid var(--text-color);
   }
@@ -3164,11 +3166,44 @@
     border: 0;
   }
   .data-table th {
+    white-space: nowrap;
     font-weight: 600;
     border-block-end: 1.25px solid var(--text-color);
   }
-  .data-table tr:nth-child(n+3) td {
+  .data-table:not(:has(thead)) tr:nth-child(n+3) td,
+  .data-table thead + tbody tr + tr td {
     border-block-start: 1px solid var(--hr-color);
+  }
+  .table-scroll {
+    max-inline-size: 100%;
+    margin-block: 1.5rem;
+    overflow-x: auto;
+  }
+  .table-scroll:focus-visible {
+    outline: 2px solid var(--link-color);
+    outline-offset: 2px;
+  }
+  .table-scroll > .data-table {
+    margin: 0 auto;
+  }
+  .data-table td:not([data-align]) {
+    min-inline-size: 12rem;
+  }
+  .data-table [data-align=end] {
+    text-align: end;
+    white-space: nowrap;
+  }
+  .data-table [data-align=center] {
+    text-align: center;
+  }
+  .data-table[data-rules=grid] th {
+    background-color: var(--surface-color);
+  }
+  .data-table[data-rules=grid] :is(th, td) {
+    padding-inline: 0.75em;
+  }
+  .data-table[data-rules=grid] :is(th, td) + :is(th, td) {
+    border-inline-start: var(--border-hairline);
   }
 }
 
