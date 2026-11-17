@@ -56,6 +56,11 @@ export const forester: Stage<"forester"> = {
   dependsOn: [],
   inputs: [
     "trees/**/*.tree",
+    // A forest may link Markdown files into trees/ (a converter such as
+    // forester-pandoc turns them into trees at build time). Hashing a symlink
+    // reads the file it points to, so editing the original rebuilds the stage.
+    "trees/**/*.md",
+    "trees/**/*.markdown",
     "theme/**/*.css",
     "forest.toml",
   ],

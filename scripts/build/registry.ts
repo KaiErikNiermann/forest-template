@@ -2,6 +2,7 @@ import type { Stage } from "./types";
 import { bundleCss } from "./stages/bundle-css";
 import { bundleJs } from "./stages/bundle-js";
 import { d3Figures } from "./stages/d3-figures";
+import { extraLanguages } from "./stages/extra-languages";
 import { forester } from "./stages/forester";
 import { graphData } from "./stages/graph-data";
 import { graphPage } from "./stages/graph-page";
@@ -37,6 +38,7 @@ export const stages: readonly Stage[] = [
   graphData,
   graphPage,
   d3Figures,
+  extraLanguages,
   notationRegistry,
   sourceMap,
   katexCheck,

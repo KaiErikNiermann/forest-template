@@ -616,8 +616,26 @@ const reportMathFailures = (): void => {
   document.body.append(badge);
 };
 
+/**
+ * Register the project's own languages. The build writes
+ * output/notes/extra-languages.js (the extra-languages stage): an empty list
+ * unless the forest has a highlight/extra-languages.ts. Built at runtime so
+ * esbuild leaves it as an external dynamic import.
+ */
+const registerExtraLanguages = async (): Promise<void> => {
+  try {
+    const url = `${getBaseUrl()}extra-languages.js`;
+    const module = (await import(url)) as { default: readonly LanguageRegistration[] };
+    for (const [name, lang] of module.default) hljs.registerLanguage(name, lang);
+  } catch (error) {
+    console.warn("Failed to load extra highlight languages", error);
+  }
+};
+
 window.addEventListener("load", () => {
-  processAllCodeBlocks();
+  // Highlight once the project's languages are registered; the rest of the page
+  // does not wait for them.
+  void registerExtraLanguages().then(processAllCodeBlocks);
   hydrateSymrefs(renderMath);
   initD3Figures();
   initMarginComments();

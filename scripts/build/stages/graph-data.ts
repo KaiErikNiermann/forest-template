@@ -35,6 +35,8 @@ export const graphData: Stage<"graph-data"> = {
   dependsOn: ["graph-vendor"],
   inputs: [
     "trees/**/*.tree",
+    "trees/**/*.md",
+    "trees/**/*.markdown",
     "forest.toml",
     "vendor/graph-view/extract",
     "build/graph-view.lock",

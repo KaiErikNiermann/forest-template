@@ -62,6 +62,7 @@
     "scripts/build/stages/bundle-css.ts",
     "scripts/build/stages/bundle-js.ts",
     "scripts/build/stages/d3-figures.ts",
+    "scripts/build/stages/extra-languages.ts",
     "scripts/build/stages/forester.ts",
     "scripts/build/stages/graph-data.ts",
     "scripts/build/stages/graph-page.ts",

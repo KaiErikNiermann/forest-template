@@ -24,6 +24,7 @@ export type StageName =
   | "graph-data"
   | "graph-page"
   | "d3-figures"
+  | "extra-languages"
   | "notation-registry"
   | "source-map"
   | "katex-check"
@@ -44,6 +45,7 @@ export const ALL_STAGE_NAMES: readonly StageName[] = [
   "graph-data",
   "graph-page",
   "d3-figures",
+  "extra-languages",
   "notation-registry",
   "source-map",
   "katex-check",
