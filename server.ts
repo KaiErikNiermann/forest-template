@@ -3,13 +3,16 @@ import * as esbuild from "esbuild";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import chokidar from "chokidar";
 import serveStatic from "serve-static";
 import { WebSocket, WebSocketServer } from "ws";
 import { frontmatterInsertIndex, setStyleMeta, setStyleMetaInSubtree } from "./scripts/build/frontmatter";
 import { locationsInSource } from "./scripts/build/source-links/locate";
 import { SOURCE_LINKS, editorCommand } from "./scripts/build/source-links/config";
+import {
+  DEV_TOKEN_HEADER, STYLE_ID_RE, isAllowedHost, isAllowedOrigin, isValidToken, newDevToken,
+} from "./scripts/dev-guard";
 
 const PORT = 1313;
 const WS_PORT = 35_729;
@@ -183,6 +186,10 @@ const runBuild = (only: StageFilter = null): void => {
 // Client-side dev script
 // ---------------------------------------------------------------------------
 
+// Per-session secret for the state-changing /__dev/* routes: embedded in the
+// injected script below, sent back in a custom header (see scripts/dev-guard.ts).
+const DEV_TOKEN = newDevToken();
+
 // String.raw is REQUIRED here: the emitted browser script contains `<\/script>` and
 // regex literals like /\/notes\//, whose backslashes must survive verbatim.
 const DEV_SCRIPT = String.raw`<script>
@@ -339,7 +346,7 @@ const DEV_SCRIPT = String.raw`<script>
 
   function postAttach(file, tree, name, inject) {
     var qs = "tree=" + encodeURIComponent(tree) + "&name=" + encodeURIComponent(name) + "&inject=" + (inject ? "1" : "0");
-    return fetch("/__dev/attach?" + qs, { method: "POST", headers: { "Content-Type": file.type }, body: file })
+    return fetch("/__dev/attach?" + qs, { method: "POST", headers: { "Content-Type": file.type, "X-Forester-Dev-Token": window.__devToken }, body: file })
       .then(function(r) { if (!r.ok) return r.text().then(function(t) { throw new Error(t || ("HTTP " + r.status)); }); return r.json(); });
   }
   function copyText(t) {
@@ -446,6 +453,9 @@ const DEV_SCRIPT = String.raw`<script>
   // style-ui the public base segment it needs to pull the tree id out of the URL
   // (SITE comes from the forest.toml url).
   window.__devSite = "${SITE}";
+  // Per-session token the dev modules send in a header on every state-changing
+  // /__dev/* request; a page on another origin never sees it.
+  window.__devToken = "${DEV_TOKEN}";
   // The absolute checkout path, for source-links.ts to build editor URIs from
   // (vscode://file needs an absolute path). It is handed over here, at serve time
   // and on loopback only, rather than published in source-map.json — nothing in
@@ -464,7 +474,27 @@ const DEV_SCRIPT = String.raw`<script>
 // ---------------------------------------------------------------------------
 
 const app = connect();
-const wss = new WebSocketServer({ host: BIND_HOST, port: WS_PORT });
+
+const forbid = (res: ServerResponse, why: string): void => {
+  res.statusCode = 403;
+  res.end(`Forbidden: ${why}`);
+};
+
+// First middleware: every request must carry a loopback Host on our own port
+// (defeats DNS rebinding, which would otherwise also expose the token embedded
+// in the pages), and every /__dev/* request must have no Origin or our own.
+app.use((req, res: ServerResponse, next) => {
+  if (!isAllowedHost(req.headers.host, PORT)) { forbid(res, "bad Host"); return; }
+  if ((req.url ?? "/").startsWith("/__dev/") && !isAllowedOrigin(req.headers.origin, PORT)) { forbid(res, "bad Origin"); return; }
+  next();
+});
+// The socket only pushes build status, but a foreign page could still watch it,
+// so it gets the same Host / Origin checks as the HTTP side.
+const wss = new WebSocketServer({
+  host: BIND_HOST,
+  port: WS_PORT,
+  verifyClient: (info: { origin: string; req: IncomingMessage }) => isAllowedHost(info.req.headers.host, WS_PORT) && isAllowedOrigin(info.origin || undefined, PORT),
+});
 
 console.log(`Live reload WebSocket server on port ${WS_PORT}`);
 
@@ -691,6 +721,12 @@ const sanitizeKeyPath = (name: string): string =>
 const isLoopback = (remote: string | undefined): boolean =>
   remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
 
+// State-changing / launching routes also need the per-session token.
+const hasDevToken = (req: { headers: Record<string, string | string[] | undefined> }): boolean => {
+  const value = req.headers[DEV_TOKEN_HEADER];
+  return isValidToken(typeof value === "string" ? value : undefined, DEV_TOKEN);
+};
+
 // Frontmatter-only insertion: forester treats a \meta inside rendered content as a
 // hard error, so injected lines must land in the leading frontmatter run. The
 // region scan is brace-aware — see scripts/build/frontmatter.ts.
@@ -700,6 +736,7 @@ app.use((req, res: ServerResponse, next) => {
   if (pathOnly !== "/__dev/attach") { next(); return; }
   if (req.method !== "POST") { res.statusCode = 405; res.end("Method Not Allowed"); return; }
   if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const mime = (req.headers["content-type"] ?? "").split(";")[0]!.trim();
   const ext = EXT_BY_MIME[mime];
@@ -875,11 +912,13 @@ app.use((req, res: ServerResponse, next) => {
   if (pathOnly !== "/__dev/style") { next(); return; }
   if (req.method !== "POST") { res.statusCode = 405; res.end("Method Not Allowed"); return; }
   if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
   const tree = sanitizeSegment(params.get("tree") ?? "");
   const styleId = (params.get("id") ?? "").trim();
   if (!tree || !styleId) { res.statusCode = 400; res.end("Missing tree or id"); return; }
+  if (!STYLE_ID_RE.test(styleId)) { res.statusCode = 400; res.end("Bad style id"); return; }
   if (!toSafeRelativePath(`${tree}.tree`)) { res.statusCode = 400; res.end("Bad tree"); return; }
   const owner = ownerTreeFile(tree);
   if (!owner) { res.statusCode = 404; res.end(`No tree file owns ${tree}`); return; }
@@ -929,6 +968,7 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/open") { next(); return; }
   if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
   const tree = sanitizeSegment(params.get("tree") ?? "");

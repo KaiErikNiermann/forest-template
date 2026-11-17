@@ -407,3 +407,19 @@ test("an unstyled LaTeX figure carries no inline width at all", () => {
   assert.doesNotMatch(html, /style="width:/);
   assert.doesNotMatch(html, /data-style=/);
 });
+
+test("html:pre keeps its CDATA text (a Markdown code block)", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="T">T</fr:title>',
+    "<html:pre><![CDATA[let x = 1 < 2;\n  y]]></html:pre>",
+  ));
+  assert.match(html, /<pre>let x = 1 (&#x3C;|&lt;) 2;\n {2}y<\/pre>/);
+});
+
+test("html:pre around elements still drops inter-tag whitespace", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="T">T</fr:title>',
+    "<html:pre>\n  <html:code>a</html:code>\n</html:pre>",
+  ));
+  assert.match(html, /<pre><code>a<\/code><\/pre>/);
+});

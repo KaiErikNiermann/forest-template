@@ -360,7 +360,7 @@ interface Overlay {
     };
     void fetch(styleUrl(w), {
       method: "POST",
-      headers: { "Content-Type": "text/plain" },
+      headers: { "Content-Type": "text/plain", "X-Forester-Dev-Token": (window as Window & { __devToken?: string }).__devToken ?? "" },
       body: w.body,
     })
       .then((r) => { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json() as Promise<{ action?: string; file?: string }>; })

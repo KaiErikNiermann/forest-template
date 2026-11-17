@@ -374,8 +374,11 @@ const renderHtml = (n: Html, ctx: RenderContext, link?: LinkCtx): Element => {
   if (n.ns === "html" && n.tag === "table" && /(^|\s)data-table(\s|$)/.test(n.attrs["class"] ?? "")) {
     return renderStyledTable(n, ctx);
   }
-  // html:pre renders only its element children (drops inter-tag whitespace).
-  const kids = n.ns === "html" && n.tag === "pre"
+  // html:pre drops inter-tag whitespace when it only wraps elements, but keeps
+  // its text (including CDATA, which the parser folds into text) as soon as any
+  // of it is non-blank: a Markdown code block is `<html:pre><![CDATA[...]]>`.
+  const hasCodeText = n.children.some((c) => c.type === "text" && c.value.trim() !== "");
+  const kids = n.ns === "html" && n.tag === "pre" && !hasCodeText
     ? n.children.filter((c) => c.type !== "text")
     : n.children;
   return h(n.tag, n.attrs, renderContent(kids, ctx, link));

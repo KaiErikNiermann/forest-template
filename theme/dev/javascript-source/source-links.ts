@@ -63,7 +63,9 @@ const entryFor = (map: SourceMap, address: string): SourceEntry | undefined =>
 /** Ask the dev server to launch the editor itself. Resolves false if it cannot. */
 const openViaDevServer = async (address: string): Promise<boolean> => {
   try {
-    const response = await fetch(`/__dev/open?tree=${encodeURIComponent(address)}`);
+    const response = await fetch(`/__dev/open?tree=${encodeURIComponent(address)}`, {
+      headers: { "X-Forester-Dev-Token": (window as Window & { __devToken?: string }).__devToken ?? "" },
+    });
     return response.ok;
   } catch {
     return false;
