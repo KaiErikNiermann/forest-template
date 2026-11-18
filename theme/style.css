@@ -1677,6 +1677,7 @@
     border: 0;
     border-radius: 0;
     font-size: inherit;
+    overflow-wrap: inherit;
   }
   code {
     border: var(--border-hairline);
@@ -1685,6 +1686,7 @@
     font-family: var(--code-font-stack);
     font-size: 0.9em;
     padding: 0.07em 0.32em;
+    overflow-wrap: anywhere;
   }
   img.tex-diagram {
     display: block;
@@ -3343,13 +3345,13 @@
   li::marker {
     color: var(--muted-color);
   }
-  ol {
+  ol:not([type]) {
     list-style-type: decimal;
   }
-  ol li ol {
+  ol:not([type]) li ol:not([type]) {
     list-style-type: lower-alpha;
   }
-  ol li ol li ol {
+  ol:not([type]) li ol:not([type]) li ol:not([type]) {
     list-style-type: lower-roman;
   }
 }

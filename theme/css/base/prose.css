@@ -34,14 +34,17 @@ li::marker {
   color: var(--muted-color);
 }
 
-ol {
- list-style-type: decimal;
+/* A list the author numbered with letters or roman numerals carries a type
+   attribute (the Markdown converter emits it); these rules leave such a list
+   to the browser, which numbers it as the attribute says. */
+ol:not([type]) {
+  list-style-type: decimal;
 }
 
-ol li ol {
- list-style-type: lower-alpha;
+ol:not([type]) li ol:not([type]) {
+  list-style-type: lower-alpha;
 }
 
-ol li ol li ol {
- list-style-type: lower-roman;
+ol:not([type]) li ol:not([type]) li ol:not([type]) {
+  list-style-type: lower-roman;
 }
