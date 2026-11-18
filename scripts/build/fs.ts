@@ -6,24 +6,46 @@ const SKIP_DIRS: ReadonlySet<string> = new Set([".git", "node_modules", ".lake",
 
 /**
  * Walk `root` and yield every file path relative to `root`, skipping common
- * heavy directories. Used by `glob` below.
+ * heavy directories. Used by `glob` below. A symlink to a directory is
+ * followed, unless its target is a directory already being walked above it
+ * (a cycle), which is skipped; any other symlink is yielded as a file.
+ * `ancestors` holds the real paths of the directories on the current chain.
  */
-const walk = async function* (root: string, rel: string = ""): AsyncIterable<string> {
+const walk = async function* (
+  root: string,
+  rel: string = "",
+  ancestors: ReadonlySet<string> | null = null,
+): AsyncIterable<string> {
   const here = path.join(root, rel);
   let entries: import("node:fs").Dirent[];
+  let real: string;
   try {
+    real = await fsp.realpath(here);
     entries = await fsp.readdir(here, { withFileTypes: true });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
+  const chain = new Set(ancestors).add(real);
   for (const ent of entries) {
-    if (ent.isDirectory()) {
+    if (ent.isDirectory() || (ent.isSymbolicLink() && (await isDirectoryLink(path.join(here, ent.name))))) {
       if (SKIP_DIRS.has(ent.name)) continue;
-      yield* walk(root, path.join(rel, ent.name));
+      const child = path.join(rel, ent.name);
+      if (ent.isSymbolicLink() && chain.has(await fsp.realpath(path.join(root, child)))) continue;
+      yield* walk(root, child, chain);
     } else if (ent.isFile() || ent.isSymbolicLink()) {
       yield path.join(rel, ent.name);
     }
+  }
+};
+
+/** Whether the symlink at `p` points at a directory (a dangling link does not). */
+const isDirectoryLink = async (p: string): Promise<boolean> => {
+  try {
+    return (await fsp.stat(p)).isDirectory();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
   }
 };
 
