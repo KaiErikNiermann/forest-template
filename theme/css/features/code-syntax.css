@@ -12,6 +12,7 @@ pre code {
   border: 0;
   border-radius: 0;
   font-size: inherit;
+  overflow-wrap: inherit;
 }
 
 code {
@@ -23,6 +24,10 @@ code {
   /* Match the optical size of the adjacent prose (mono runs large at 1em). */
   font-size: 0.9em;
   padding: 0.07em 0.32em;
+
+  /* A long path or identifier has no break opportunity of its own; let it
+     break anywhere as a last resort rather than run past the column. */
+  overflow-wrap: anywhere;
 }
 
 img.tex-diagram {
