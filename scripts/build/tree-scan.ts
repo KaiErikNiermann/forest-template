@@ -16,15 +16,15 @@
  * server.ts) and a fifth that disagreed with this one would attribute links and
  * source lines to different trees.
  *
- * Known limitation, inherited unchanged: `!{ … }` raw groups are not treated
- * specially (only `\startverb … \stopverb` is). A raw body must brace-balance
- * anyway, so depth tracking stays correct, and `%` means "comment to EOL" in
- * both forester and LaTeX — so blanking one is right in either reading.
+ * Verbatim spans (`!{ … }` raw groups, `\startverb … \stopverb`, ``` fences) are
+ * found by @forester/core's verbatimSpanEnd, the scanner the editor uses, and
+ * blanked whole: nothing in them is forester, and a `%` inside a raw group is TeX's
+ * or a literal, never a comment that could swallow the group's closing brace.
  */
 
+import { verbatimSpanEnd } from "@forester/core";
+
 const SUBTREE_OPEN = /\\subtree\s*\[\s*([^\]\s]+)\s*\]\s*\{/y;
-const START_VERB = String.raw`\startverb`;
-const STOP_VERB = String.raw`\stopverb`;
 
 /** Half-open `[start, end)` of the source owned by one tree. */
 export interface OwnerSpan {
@@ -71,10 +71,18 @@ export const scanSource = (source: string, fileId: string): Scan => {
     spanStart = at;
   };
 
-  /** `%` … EOL, or a `\startverb` … `\stopverb` body: blank it, skip past it. */
-  const skipBlanked = (from: number, terminator: string, keepTerminator: boolean): number => {
-    const hit = source.indexOf(terminator, from + 1);
-    const end = hit === -1 ? source.length : hit + (keepTerminator ? terminator.length : 0);
+  /** `%` … EOL: blank it, skip past it. */
+  const skipComment = (from: number): number => {
+    const hit = source.indexOf("\n", from + 1);
+    const end = hit === -1 ? source.length : hit;
+    blanks.push([from, end]);
+    return end;
+  };
+
+  /** A verbatim span opening at `from`: blank it whole and skip past it, or null for none. */
+  const skipVerbatim = (from: number): number | null => {
+    const end = verbatimSpanEnd(source, from);
+    if (end === null) return null;
     blanks.push([from, end]);
     return end;
   };
@@ -84,7 +92,8 @@ export const scanSource = (source: string, fileId: string): Scan => {
     const next = source[from + 1];
     // `\{`, `\}`, `\%`, `\\` — escaped, so neither structure nor comment start.
     if (next === "{" || next === "}" || next === "%" || next === "\\") return from + 2;
-    if (source.startsWith(START_VERB, from)) return skipBlanked(from, STOP_VERB, true);
+    const verbatim = skipVerbatim(from);
+    if (verbatim !== null) return verbatim;
     SUBTREE_OPEN.lastIndex = from;
     const open = SUBTREE_OPEN.exec(source);
     if (!open) return from + 2; // any other command: consume its first char too
@@ -111,7 +120,9 @@ export const scanSource = (source: string, fileId: string): Scan => {
   while (i < source.length) {
     switch (source[i]) {
     case "\\": { i = atBackslash(i); break; }
-    case "%": { i = skipBlanked(i, "\n", false); break; }
+    case "%": { i = skipComment(i); break; }
+    case "!":
+    case "`": { i = skipVerbatim(i) ?? i + 1; break; }
     case "{": { depth += 1; i += 1; break; }
     case "}": { i = atCloseBrace(i); break; }
     default: { i += 1; }

@@ -7,3 +7,4 @@ export * from './completion.js';
 export * from './addresses.js';
 export * from './tree-writes.js';
 export * from './new-tree.js';
+export * from './verbatim.js';
