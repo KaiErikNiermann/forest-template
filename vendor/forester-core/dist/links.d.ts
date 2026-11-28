@@ -42,13 +42,17 @@ export interface LinkOccurrence {
     readonly type: EdgeType;
     /** Offset of the link's first character in the file. */
     readonly offset: number;
+    /** Offset of the target address itself, where a rename rewrites it. */
+    readonly targetOffset: number;
 }
 /**
  * Every link in one tree file whose target and owner are nodes (`isNode`), in
  * pattern then source order, outside comments and verbatim text, attributed to the
- * innermost tree containing it. Self-links are left out.
+ * innermost tree containing it. Self-links are left out unless `selfLinks` asks for them.
  */
-export declare const linkOccurrences: (source: string, fileId: string, isNode: (id: string) => boolean) => readonly LinkOccurrence[];
+export declare const linkOccurrences: (source: string, fileId: string, isNode: (id: string) => boolean, opts?: {
+    readonly selfLinks?: boolean;
+}) => readonly LinkOccurrence[];
 /** Every (owner, target, type) occurrence in one tree file, un-deduplicated. */
 export declare const edgesInSource: (source: string, fileId: string, isNode: (id: string) => boolean) => readonly Omit<GraphEdge, "weight">[];
 /** Collapse repeats into one weighted edge; sorted, so the output is stable. */

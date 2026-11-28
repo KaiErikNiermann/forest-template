@@ -28,19 +28,19 @@ exports.attributeEdges = exports.dedupeEdges = exports.edgesInSource = exports.l
 const tree_scan_js_1 = require("./tree-scan.js");
 /** The link forms: `\\transclude`, `\\import`, `\\export`, `\\ref`, `[text](addr)` and `[[addr]]`. */
 const LINK_PATTERNS = [
-    [/\\transclude\{([^}]+)\}/g, "transclude"],
-    [/\\import\{([^}]+)\}/g, "import"],
-    [/\\export\{([^}]+)\}/g, "export"],
-    [/\\ref\{([^}]+)\}/g, "ref"],
-    [/\[[^[]*\]\(([^)]+)\)/g, "ref"],
-    [/\[\[([^\]]+)\]\]/g, "ref"],
+    [/\\transclude\{([^}]+)\}/dg, "transclude"],
+    [/\\import\{([^}]+)\}/dg, "import"],
+    [/\\export\{([^}]+)\}/dg, "export"],
+    [/\\ref\{([^}]+)\}/dg, "ref"],
+    [/\[[^[]*\]\(([^)]+)\)/dg, "ref"],
+    [/\[\[([^\]]+)\]\]/dg, "ref"],
 ];
 /**
  * Every link in one tree file whose target and owner are nodes (`isNode`), in
  * pattern then source order, outside comments and verbatim text, attributed to the
- * innermost tree containing it. Self-links are left out.
+ * innermost tree containing it. Self-links are left out unless `selfLinks` asks for them.
  */
-const linkOccurrences = (source, fileId, isNode) => {
+const linkOccurrences = (source, fileId, isNode, opts = {}) => {
     const { masked, spans } = (0, tree_scan_js_1.scanSource)(source, fileId);
     const out = [];
     for (const [pattern, type] of LINK_PATTERNS) {
@@ -50,10 +50,10 @@ const linkOccurrences = (source, fileId, isNode) => {
                 continue;
             }
             const owner = (0, tree_scan_js_1.ownerAt)(spans, m.index, fileId);
-            if (owner === target || !isNode(owner)) {
+            if ((owner === target && opts.selfLinks !== true) || !isNode(owner)) {
                 continue;
             }
-            out.push({ source: owner, target, type, offset: m.index });
+            out.push({ source: owner, target, type, offset: m.index, targetOffset: m.indices[1][0] });
         }
     }
     return out;

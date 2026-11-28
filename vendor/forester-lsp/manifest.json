@@ -1,6 +1,6 @@
 {
-  "commit": "69c53ea364448078d78b44d3e0ef889d234c52b3",
+  "commit": "dde9cf0299b4a93075d45be4ec9d5a5487c56751",
   "version": "0.4.18",
-  "contentHash": "23b98cbb8b5708c086f2a0926048ba132c0493062e4dde7d37dc882b87e826a2",
+  "contentHash": "61e95c1f8465718761f743e1de1d0c65a8b30a1bf4c2199e5bc2311d3838f84a",
   "source": "src/language/ (bundled to out/language/main.js) in KaiErikNiermann/topos-vscode-forester"
 }

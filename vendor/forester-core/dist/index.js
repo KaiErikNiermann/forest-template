@@ -28,3 +28,4 @@ __exportStar(require("./tree-scan.js"), exports);
 __exportStar(require("./links.js"), exports);
 __exportStar(require("./macros.js"), exports);
 __exportStar(require("./macro-index.js"), exports);
+__exportStar(require("./rename.js"), exports);

@@ -12,3 +12,4 @@ export * from './tree-scan.js';
 export * from './links.js';
 export * from './macros.js';
 export * from './macro-index.js';
+export * from './rename.js';

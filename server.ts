@@ -16,6 +16,7 @@ import { viewBundle } from "./scripts/build/prose/bundle-view";
 import { isFieldRequest, isInsertRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./scripts/build/prose/load";
 import { forestTaxa } from "./scripts/build/taxa";
 import { forestClaims } from "./scripts/build/addresses";
+import { renameInForest } from "./scripts/build/rename";
 import { nextAddress } from "@forester/core";
 import { DevLanguageServer } from "./scripts/dev-lsp";
 import type { ViewFile } from "./scripts/build/prose/view";
@@ -1515,6 +1516,23 @@ app.use((req, res: ServerResponse, next) => {
   const prefix = new URLSearchParams(query.replace(/^\?/, "")).get("prefix");
   if (prefix !== null && !/^[\w-]{0,64}$/.test(prefix)) { sendJson(res, 400, { reason: "a prefix is letters, digits, _ and -" }); return; }
   forestClaims(PROJECT_ROOT).then((claims) => sendJson(res, 200, { address: nextAddress(claims, { prefix }) })).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+});
+
+// POST /__dev/rename-tree { from, to } — rename a tree's address and every reference
+// to it (@forester/core renamePlan, scripts/build/rename.ts); the watcher rebuilds.
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/rename-tree") { next(); return; }
+  if (!devGuard(req, res, "POST")) return;
+  readJsonBody(req, res, (body) => {
+    const { from, to } = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+    if (typeof from !== "string" || typeof to !== "string") { sendJson(res, 400, { reason: "expected { from, to }" }); return; }
+    renameInForest(PROJECT_ROOT, from, to)
+      .then((out) => (out.ok
+        ? sendJson(res, 200, { move: out.plan.move, edits: out.plan.edits.length, files: out.files })
+        : sendJson(res, 422, { reason: out.reason })))
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  });
 });
 
 // The AST view's page and its bundle.
