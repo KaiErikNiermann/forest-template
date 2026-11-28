@@ -29,3 +29,4 @@ __exportStar(require("./links.js"), exports);
 __exportStar(require("./macros.js"), exports);
 __exportStar(require("./macro-index.js"), exports);
 __exportStar(require("./rename.js"), exports);
+__exportStar(require("./hints.js"), exports);

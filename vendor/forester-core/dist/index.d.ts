@@ -13,3 +13,4 @@ export * from './links.js';
 export * from './macros.js';
 export * from './macro-index.js';
 export * from './rename.js';
+export * from './hints.js';

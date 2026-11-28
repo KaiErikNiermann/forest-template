@@ -404,6 +404,8 @@
     "vendor/forester-core/dist/command-metadata.js",
     "vendor/forester-core/dist/completion.d.ts",
     "vendor/forester-core/dist/completion.js",
+    "vendor/forester-core/dist/hints.d.ts",
+    "vendor/forester-core/dist/hints.js",
     "vendor/forester-core/dist/index.d.ts",
     "vendor/forester-core/dist/index.js",
     "vendor/forester-core/dist/links.d.ts",
