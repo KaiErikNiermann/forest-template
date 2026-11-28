@@ -1,19 +1,4 @@
 "use strict";
-/**
- * The one parser for forester macro definitions (a forest's base-macros tree).
- *
- * Forester macro definitions look like
- *
- *   \def\Hom{#{\operatorname{\textrm{Hom}}}}
- *   \def\LT{\notation{<addr>}{\operatorname{\textrm{LT}}}}
- *   \def\Lim[arg1]{\operatorname{\textrm{lim}}_{\arg1}}
- *
- * and several tools read them: the notes forest's LaTeX shims, editor macro table
- * and build-time macro check, and the extension's handroll diagnostic (macro-index.ts).
- *
- * Brace scanning is escape-aware (`\{` and `\}` are literals, not delimiters), which
- * matters for bodies like `\def\brc[x]{#{{\mathopen{}\left\{\x\right\}\mathclose{}}}}`.
- */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.matchBrace = matchBrace;
 exports.parseDefs = parseDefs;
@@ -21,6 +6,7 @@ exports.unwrap = unwrap;
 exports.positionalBody = positionalBody;
 exports.notationAddr = notationAddr;
 exports.stripComments = stripComments;
+const verbatim_js_1 = require("./verbatim.js");
 /**
  * Index of the `}` closing the `{` at `open`, or null when it is never closed. A
  * backslash and the character after it are skipped together, so `\{`, `\}` and `\\`
@@ -43,25 +29,119 @@ function matchBrace(src, open) {
     }
     return null;
 }
-/** Every `\def\name[a][b]{body}` in a tree source, in source order. */
+/** Characters a forester command name may hold. */
+const NAME_CHAR = /[A-Za-z0-9\-/?]/;
+/**
+ * Every `\def\name[a][~b]{body}` in a tree source, in source order. Whitespace may
+ * separate the parts. Definitions inside `%` comments and verbatim spans (`!{…}`,
+ * `\startverb`, fences: TeX's own `\def`s in a figure) are not forester's and are
+ * skipped; a definition whose body never closes is skipped and the scan goes on.
+ */
 function parseDefs(src) {
     const defs = [];
-    const head = /\\def\\([A-Za-z][A-Za-z0-9-]*)((?:\[[A-Za-z0-9]+\])*)\{/g;
-    for (let m = head.exec(src); m !== null; m = head.exec(src)) {
-        const open = m.index + m[0].length - 1;
-        const close = matchBrace(src, open);
-        if (close === null) {
+    const verbatim = (0, verbatim_js_1.findVerbatimSpans)(src);
+    let span = 0;
+    let i = 0;
+    while (i < src.length) {
+        while (span < verbatim.length && verbatim[span].endOffset <= i) {
+            span += 1;
+        }
+        const v = verbatim[span];
+        if (v !== undefined && i >= v.startOffset) {
+            i = v.endOffset;
             continue;
-        } // malformed definition — skip it rather than abandoning the file
-        defs.push({
-            name: m[1] ?? "",
-            args: [...(m[2] ?? "").matchAll(/\[([A-Za-z0-9]+)\]/g)].map((a) => a[1] ?? ""),
-            body: src.slice(open + 1, close),
-        });
-        head.lastIndex = close;
+        }
+        const ch = src[i];
+        if (ch === "\\" && !src.startsWith("\\def\\", i)) {
+            i += 2;
+            continue;
+        }
+        if (ch === "%") {
+            const eol = src.indexOf("\n", i);
+            i = eol === -1 ? src.length : eol;
+            continue;
+        }
+        if (!src.startsWith("\\def\\", i)) {
+            i += 1;
+            continue;
+        }
+        let end = i + 5;
+        while (end < src.length && NAME_CHAR.test(src[end])) {
+            end += 1;
+        }
+        const name = src.slice(i + 5, end);
+        if (name === "") {
+            i += 1;
+            continue;
+        }
+        const args = [];
+        let cursor = skipSpace(src, end);
+        while (src[cursor] === "[") {
+            const close = src.indexOf("]", cursor);
+            if (close === -1) {
+                break;
+            }
+            const arg = src.slice(cursor + 1, close).trim().replace(/^~\s*/, "");
+            if (arg !== "") {
+                args.push(arg);
+            }
+            cursor = skipSpace(src, close + 1);
+        }
+        const close = src[cursor] === "{" ? matchBody(src, cursor, verbatim) : null;
+        if (close === null) {
+            i = end;
+            continue;
+        }
+        defs.push({ name, args, body: src.slice(cursor + 1, close), range: { start: i, end: close + 1 } });
+        i = close + 1;
     }
     return defs;
 }
+/**
+ * Like matchBrace, but as forester reads a body: braces in a `%` comment or inside a
+ * verbatim span (a `\\startverb` block of TeX in a preamble macro) do not count.
+ */
+function matchBody(src, open, verbatim) {
+    let depth = 0;
+    let span = 0;
+    for (let i = open; i < src.length; i += 1) {
+        while (span < verbatim.length && verbatim[span].endOffset <= i) {
+            span += 1;
+        }
+        const v = verbatim[span];
+        if (v !== undefined && i >= v.startOffset) {
+            i = v.endOffset - 1;
+            continue;
+        }
+        const ch = src[i];
+        if (ch === "\\") {
+            i += 1;
+            continue;
+        }
+        if (ch === "%") {
+            const eol = src.indexOf("\n", i);
+            if (eol === -1) {
+                return null;
+            }
+            i = eol;
+            continue;
+        }
+        if (ch === "{") {
+            depth += 1;
+        }
+        else if (ch === "}" && (depth -= 1) === 0) {
+            return i;
+        }
+    }
+    return null;
+}
+const skipSpace = (src, from) => {
+    let i = from;
+    while (i < src.length && /\s/.test(src[i])) {
+        i += 1;
+    }
+    return i;
+};
 /**
  * Peel the forester wrapper off a macro body, leaving the TeX it stands for:
  * `#{X}` → `X`, `\notation{addr}{X}` → `X`. Anything else is returned trimmed.
