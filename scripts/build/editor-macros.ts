@@ -16,7 +16,7 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
-import { parseDefs, positionalBody, stripComments, unwrap, type MacroDef } from "./macros";
+import { parseDefs, positionalBody, stripComments, unwrap, type MacroDef } from "@forester/core";
 
 /** One entry of MathLive's `MathfieldElement.macros`. */
 export interface EditorMacro {

@@ -12,7 +12,7 @@
  * with it and the dev editor in the browser keeps its spans current with it.
  */
 
-import { matchBrace } from "./macros";
+import { matchBrace } from "@forester/core";
 
 export interface SourceSpan {
   /** Path relative to the forest root, e.g. `trees/0008.tree`. */
@@ -118,12 +118,8 @@ export interface MathSource {
 export const parseMathSource = (text: string): MathSource | null => {
   const open = text.startsWith("##{") ? "##{" : (text.startsWith("#{") ? "#{" : null);
   if (open === null) return null;
-  let close: number;
-  try {
-    close = matchBrace(text, open.length - 1);
-  } catch {
-    return null;
-  }
+  const close = matchBrace(text, open.length - 1);
+  if (close === null) return null;
   if (close !== text.length - 1) return null;
   const inner = text.slice(open.length, -1);
   const lead = /^\s*/.exec(inner)?.[0] ?? "";

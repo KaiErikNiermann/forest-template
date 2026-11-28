@@ -5,8 +5,8 @@
  *   just macro-check --json       also write build/macro-check.json
  *   just macro-check --notation   only the hits that cost a \notation hover
  *
- * The detection lives in scripts/build/macro-index.ts (a frozen spec mirrored by the
- * VS Code extension). This file is just I/O and presentation.
+ * The detection lives in @forester/core (macro-index.ts), shared with the VS Code
+ * extension. This file is just I/O and presentation.
  *
  * A hit is a candidate, not a verdict — `\like` expands to `\mathcal{L}`, but most
  * `\mathcal{L}`s in this forest are first-order languages or spaces of linear maps.
@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { buildInverseIndex, findHandrolls, lineOf, type Handroll } from "./build/macro-index";
+import { buildInverseIndex, findHandrolls, lineOf, lineStarts, type Handroll } from "@forester/core";
 import { makeGlob } from "./build/fs";
 
 const ROOT = path.resolve(__dirname, "..");
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
     const src = readFileSync(abs, "utf-8");
     const hits = findHandrolls(src, index)
       .filter((h) => !notationOnly || h.notation !== null)
-      .map((h) => ({ ...h, line: lineOf(src, h.startOffset) }));
+      .map((h) => ({ ...h, line: lineOf(lineStarts(src), h.startOffset) }));
     if (hits.length > 0) files.push({ file: path.relative(ROOT, abs), hits });
   }
 

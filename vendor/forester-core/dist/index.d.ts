@@ -10,3 +10,5 @@ export * from './new-tree.js';
 export * from './verbatim.js';
 export * from './tree-scan.js';
 export * from './links.js';
+export * from './macros.js';
+export * from './macro-index.js';

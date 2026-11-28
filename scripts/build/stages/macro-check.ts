@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import type { Stage, StageContext } from "../types";
-import { buildInverseIndex, findHandrolls, lineOf, type Handroll, type MacroIndex } from "../macro-index";
+import { buildInverseIndex, findHandrolls, lineOf, lineStarts, type Handroll, type MacroIndex } from "@forester/core";
 
 /**
  * macro-check — fail the build when a tree spells out a macro's expansion and loses a
@@ -26,14 +26,14 @@ import { buildInverseIndex, findHandrolls, lineOf, type Handroll, type MacroInde
  * points AT should spell the glyph out, since using the macro there would hover-link
  * the symbol to the page you are already reading.
  *
- * Detection lives in ../macro-index.ts, a frozen spec mirrored by the VS Code
+ * Detection lives in @forester/core (macro-index.ts), shared with the VS Code
  * extension. This stage is I/O, severity policy and reporting only.
  */
 
 const TREES = "trees/**/*.tree";
 const BASE_MACROS = "trees/base-macros.tree";
 const OUT_REL = "build/macro-check.json";
-const CODE_DEPS = ["scripts/build/macro-index.ts", "scripts/build/macros.ts", "scripts/build/stages/macro-check.ts"];
+const CODE_DEPS = ["vendor/forester-core/dist/*.js", "scripts/build/stages/macro-check.ts"];
 
 /** Sites listed per macro before the report starts eliding. */
 const SITES_PER_MACRO = 8;
@@ -58,7 +58,7 @@ async function scan(ctx: StageContext, index: MacroIndex): Promise<readonly Find
     const src = (await ctx.fs.read(abs)).toString("utf-8");
     const file = path.relative(ctx.root, abs);
     for (const hit of findHandrolls(src, index))
-      findings.push({ ...hit, file, line: lineOf(src, hit.startOffset) });
+      findings.push({ ...hit, file, line: lineOf(lineStarts(src), hit.startOffset) });
   }
   return findings;
 }

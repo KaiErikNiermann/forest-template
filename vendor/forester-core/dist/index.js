@@ -26,3 +26,5 @@ __exportStar(require("./new-tree.js"), exports);
 __exportStar(require("./verbatim.js"), exports);
 __exportStar(require("./tree-scan.js"), exports);
 __exportStar(require("./links.js"), exports);
+__exportStar(require("./macros.js"), exports);
+__exportStar(require("./macro-index.js"), exports);

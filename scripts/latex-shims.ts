@@ -27,7 +27,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { parseDefs, positionalBody, unwrap, type MacroDef } from "./build/macros";
+import { parseDefs, positionalBody, unwrap, type MacroDef } from "@forester/core";
 
 const ROOT = path.resolve(__dirname, "..");
 const MACROS = path.join(ROOT, "trees", "base-macros.tree");
