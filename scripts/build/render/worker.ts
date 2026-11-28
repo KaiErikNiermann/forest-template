@@ -6,7 +6,7 @@
 import { parentPort } from "node:worker_threads";
 import { renderForesterXml } from "./render";
 import type { RenderJob, RenderReply } from "./pool";
-import type { SigDiagnostic } from "./sig";
+import type { SigDiagnostic } from "@forester/core";
 
 const port = parentPort;
 if (port === null) throw new Error("render/worker.ts runs only as a worker thread");

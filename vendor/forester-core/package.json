@@ -1,0 +1,9 @@
+{
+  "name": "@forester/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Editor-agnostic Forester logic shared by the VS Code extension, its language server and the notes forest's page editor: macro signatures, builtin command metadata, meta keys and taxa.",
+  "license": "MIT",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts"
+}

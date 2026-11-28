@@ -3,7 +3,7 @@ import type { Stage } from "../types";
 import { hashFiles } from "../hash";
 import { incrementalMap } from "../incremental";
 import { renderForesterXml } from "../render/render";
-import { parseMacroSigs, flagsOf, type SigDiagnostic } from "../render/sig";
+import { parseMacroSigs, flagsOf, type SigDiagnostic } from "@forester/core";
 import { createRenderPool, type RenderPool } from "../render/pool";
 
 const STAGE_OUT = "build/stage/xslt";

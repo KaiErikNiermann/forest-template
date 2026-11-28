@@ -12,7 +12,7 @@
 import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 import * as path from "node:path";
-import type { FlagField, SigDiagnostic } from "./sig";
+import type { FlagField, SigDiagnostic } from "@forester/core";
 
 export interface RenderJob {
   readonly id: number;

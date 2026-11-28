@@ -17,7 +17,7 @@ import { deepText, renderContent } from "./content";
 import { renderBibtex, renderFrontmatterHeader } from "./metadata";
 import { taxonWithNumber } from "./numbering";
 import { homeHeader, renderHead, pageControls } from "./shell";
-import type { FlagField, SigDiagnostic } from "./sig";
+import type { FlagField, SigDiagnostic } from "@forester/core";
 
 const NBSP = "\u00A0";
 const text = (value: string): ElementContent => ({ type: "text", value });

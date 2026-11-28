@@ -6,11 +6,13 @@
  * refused, and every result parses and reads back as set.
  */
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import * as path from "node:path";
 import { test } from "node:test";
 import { walk, type AstNode } from "../prose/ast";
 import { FOREST_SCHEMA as S } from "../prose/forest-schema";
 import { readField, setField, valueProblem, type Field } from "../prose/frontmatter-edit";
-import { taxaOf } from "../taxa";
+import { forestTaxa } from "../taxa";
 import { hasForester, parseWithForester } from "./forester-syntax";
 
 const TREE = String.raw`\title{Old #{x} title}
@@ -87,9 +89,18 @@ test("newlines in a value are folded onto one line", { skip: !hasForester }, () 
   if (result.ok) assert.ok(result.source.startsWith("\\title{two lines}\n"));
 });
 
-test("taxa come most used first, then the defaults nobody uses", () => {
-  const taxa = taxaOf([String.raw`\taxon{Note} \taxon{Quiz}`, String.raw`\taxon{Note}`, String.raw`\taxon{ {x} }`]);
-  assert.deepEqual(taxa.slice(0, 2), [{ taxon: "Note", uses: 2 }, { taxon: "Quiz", uses: 1 }]);
-  assert.ok(taxa.some((t) => t.taxon === "Definition" && t.uses === 0));
-  assert.equal(taxa.filter((t) => t.taxon === "Note").length, 1);
+test("a forest's taxa come most used first, nested trees included, then the defaults nobody uses", async () => {
+  const root = mkdtempSync(path.join(__dirname, "..", "..", "..", ".scratch", "taxa-"));
+  try {
+    mkdirSync(path.join(root, "trees", "sub"), { recursive: true });
+    writeFileSync(path.join(root, "trees", "a.tree"), String.raw`\taxon{Note} \taxon{Quiz}`);
+    writeFileSync(path.join(root, "trees", "sub", "b.tree"), String.raw`\taxon{Note}`);
+    writeFileSync(path.join(root, "trees", "c.txt"), String.raw`\taxon{Ignored}`);
+    const taxa = await forestTaxa(root);
+    assert.deepEqual(taxa.slice(0, 2), [{ taxon: "Note", uses: 2 }, { taxon: "Quiz", uses: 1 }]);
+    assert.ok(taxa.some((t) => t.taxon === "Definition" && t.uses === 0));
+    assert.ok(!taxa.some((t) => t.taxon === "Ignored"));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

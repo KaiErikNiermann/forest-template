@@ -6,7 +6,7 @@
 import type { Comment, Footnote, FrTree } from "./ast";
 import type { Artifact } from "./artifacts";
 import type { StyleSpec } from "./style";
-import type { FlagField, SigDiagnostic } from "./sig";
+import type { FlagField, SigDiagnostic } from "@forester/core";
 
 export interface RenderIndex {
   /** `generate-id()` — stable per-node anchor id (string differs from libxslt). */

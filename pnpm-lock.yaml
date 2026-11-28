@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@forester/core':
+        specifier: link:vendor/forester-core
+        version: link:vendor/forester-core
       cheerio:
         specifier: ^1.2.0
         version: 1.2.0

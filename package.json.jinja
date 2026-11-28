@@ -28,7 +28,7 @@
     "check:history": "tsx scripts/check-history-collisions.ts",
     "check": "pnpm run lint && pnpm run lint:css && pnpm run typecheck && pnpm run typecheck:browser && pnpm run typecheck:flow && pnpm run typecheck:e2e && pnpm run lint:semgrep && pnpm run lint:dup && pnpm run check:history",
     "typecheck:e2e": "tsc -p e2e/tsconfig.json --noEmit",
-    "lint:semgrep": "semgrep --metrics=off --quiet --error --config .semgrep/node.yml server.ts scripts && semgrep --metrics=off --quiet --error --config .semgrep/e2e.yml e2e && semgrep --metrics=off --quiet --error --config .semgrep/dom.yml scripts theme/dev/javascript-source && semgrep --metrics=off --quiet --test --config .semgrep/dom.yml .semgrep/dom.ts && semgrep --metrics=off --quiet --test --config .semgrep/node.yml .semgrep/node.ts && semgrep --metrics=off --quiet --test --config .semgrep/e2e.yml .semgrep/e2e.ts",
+    "lint:semgrep": "semgrep --metrics=off --quiet --error --config .semgrep/node.yml server.ts scripts && semgrep --metrics=off --quiet --error --config .semgrep/e2e.yml e2e && semgrep --metrics=off --quiet --error --config .semgrep/dom.yml scripts theme/dev/javascript-source && semgrep --metrics=off --quiet --test --config .semgrep/dom.yml .semgrep/dom.ts && semgrep --metrics=off --quiet --test --config .semgrep/node.yml .semgrep/node.ts && semgrep --metrics=off --quiet --test --config .semgrep/e2e.yml .semgrep/e2e.ts && semgrep --metrics=off --quiet --error --config .semgrep/core.yml server.ts scripts theme/dev/javascript-source && semgrep --metrics=off --quiet --test --config .semgrep/core.yml .semgrep/core.ts",
     "lint:dup": "jscpd --config .jscpd.json --threshold 0 --silent",
     "prepare": "husky",
     "typecheck:flow": "svelte-check --tsconfig theme/flow/tsconfig.json --fail-on-warnings && svelte-check --tsconfig scripts/dev/ast-view/tsconfig.json --fail-on-warnings"
@@ -95,6 +95,7 @@
     "typescript-eslint": "^8.60.1"
   },
   "dependencies": {
+    "@forester/core": "link:vendor/forester-core",
     "cheerio": "^1.2.0",
     "d3-hierarchy": "^3.1.3",
     "diff": "^9.0.0",

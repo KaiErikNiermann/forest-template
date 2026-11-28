@@ -17,7 +17,7 @@ import type { Content, Html, Link, Ref, Resource } from "./ast";
 import type { RenderContext } from "./context";
 import { extOf, extToLang } from "./artifacts";
 import { serializeStyle, stableHash, texFigureStyleId, type Align } from "./style";
-import { validateFlags, type FlagField } from "./sig";
+import { validateFlags, type FlagField } from "@forester/core";
 import { contextualNumber, NBSP, taxonWithNumber } from "./numbering";
 import { renderSection } from "./render";
 import { renderTex } from "./math";
