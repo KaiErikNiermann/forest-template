@@ -11,6 +11,6 @@ What it holds:
 
 Rules for what goes in: no `vscode`, no file system, no DOM. A host gathers its inputs its own way (a forest query, a scan of tree sources, the open buffer) and passes plain values in. Behaviour that changes what the user sees, such as an ordering, lives here, so every editor shows the same thing.
 
-The package is not published to a registry. Inside this repository it is a pnpm workspace package whose entry point is the TypeScript source. The notes forest vendors a built copy (`dist/` as CommonJS with declarations) with a manifest naming the commit it came from; `just vendor-core` there rebuilds it.
+The package is not published to a registry. Inside this repository it is a pnpm workspace package whose entry point is the TypeScript source. The notes forest vendors a built copy (`dist/` as CommonJS with declarations) with a manifest naming the commit it came from; `just vendor-forester` there rebuilds it, together with a bundle of the language server that its dev server runs for the page editor.
 
 Checks: `pnpm --filter @forester/core test` (unit tests), `pnpm --filter @forester/core check-types` (strict, with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`), and the `.semgrep/core.yml` rules at the repository root, which flag a hand-written copy of the signature parser or the default taxa outside this package.

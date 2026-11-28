@@ -183,6 +183,6 @@ board port="6426" host=env("BACKLOG_BOARD_HOST", ""):
 quiver-vendor *commit:
     scripts/vendor-quiver.sh {{ commit }}
 
-# Re-vendor @forester/core from vscode-forester's forester-core/ (default ../../vscode-extensions/vscode-forester)
-vendor-core *args:
-    pnpm exec tsx scripts/vendor-core.ts {{ args }}
+# Re-vendor @forester/core and the language server from vscode-forester (default ../../vscode-extensions/vscode-forester)
+vendor-forester *args:
+    pnpm exec tsx scripts/vendor-forester.ts {{ args }}

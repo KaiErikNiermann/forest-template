@@ -15,6 +15,7 @@ import { handleArena } from "./scripts/symbol-arena/routes";
 import { viewBundle } from "./scripts/build/prose/bundle-view";
 import { isFieldRequest, isInsertRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./scripts/build/prose/load";
 import { forestTaxa } from "./scripts/build/taxa";
+import { DevLanguageServer } from "./scripts/dev-lsp";
 import type { ViewFile } from "./scripts/build/prose/view";
 import { themeBootstrap } from "./scripts/build/render/shell";
 import { toHtml } from "hast-util-to-html";
@@ -1403,6 +1404,16 @@ const reasonOf = (error: unknown): { reason: string } => ({ reason: error instan
 type AstRoute = (req: IncomingMessage, res: ServerResponse, file: string) => void;
 
 /** The JSON routes over a tree file's AST: method, and what to do with a request that passed the guard. */
+/** The Forester language server, for the page editor's completion and hover (TASK-26.3); started on first use. */
+const devLsp = new DevLanguageServer(PROJECT_ROOT);
+
+/** `{ offset, insert? }` with a byte offset and optional unsaved typed text. */
+const lspQuery = (body: unknown): { offset: number; insert: string } | null => {
+  const { offset, insert } = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+  if (typeof offset !== "number" || (insert !== undefined && typeof insert !== "string")) return null;
+  return { offset, insert: insert ?? "" };
+};
+
 const AST_ROUTES: ReadonlyMap<string, readonly [string, AstRoute]> = new Map<string, readonly [string, AstRoute]>([
   ["/__dev/ast.json", ["GET", (_req, res, file) => {
     loadView(PROJECT_ROOT, file).then((view) => sendJson(res, 200, view)).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
@@ -1450,6 +1461,23 @@ const AST_ROUTES: ReadonlyMap<string, readonly [string, AstRoute]> = new Map<str
   ["/__dev/frontmatter-set", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
     if (!isFieldRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, field: title|taxon, value }" }); return; }
     void fieldAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  // What the language server offers at a byte offset of the file, after typing `insert` there:
+  // { offset, insert? } → { entries } (@forester/core CompletionEntry), the same items as VS Code's.
+  ["/__dev/lsp-completion", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    const q = lspQuery(body);
+    if (q === null) { sendJson(res, 400, { reason: "expected { offset, insert? }" }); return; }
+    devLsp.completion(path.join(PROJECT_ROOT, file), q.offset, q.insert)
+      .then((entries) => (entries === null ? sendJson(res, 400, { reason: "offset is not a character boundary of the file" }) : sendJson(res, 200, { entries })))
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  })]],
+  // The hover at a byte offset: { offset } → { markdown } ("" when there is none).
+  ["/__dev/lsp-hover", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    const q = lspQuery(body);
+    if (q === null) { sendJson(res, 400, { reason: "expected { offset }" }); return; }
+    devLsp.hover(path.join(PROJECT_ROOT, file), q.offset)
+      .then((markdown) => (markdown === null ? sendJson(res, 400, { reason: "offset is not a character boundary of the file" }) : sendJson(res, 200, { markdown })))
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
   })]],
   ["/__dev/ast-splice", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
     if (!isSpliceRequest(body)) { sendJson(res, 400, { reason: "expected { digest, start, end, expected, replacement }" }); return; }
@@ -1565,6 +1593,7 @@ const shutdown = (): void => {
   console.log("\n[server] shutting down...");
   // Build runs in-process now; let any in-flight stage finish naturally.
   wss.close();
+  devLsp.stop();
   server.close(() => process.exit(0));
   // Force exit if server doesn't close within 3s
   setTimeout(() => process.exit(1), 3000).unref();

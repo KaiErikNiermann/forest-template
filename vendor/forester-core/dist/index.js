@@ -19,3 +19,4 @@ __exportStar(require("./sig.js"), exports);
 __exportStar(require("./command-metadata.js"), exports);
 __exportStar(require("./meta-keys.js"), exports);
 __exportStar(require("./taxa.js"), exports);
+__exportStar(require("./completion.js"), exports);
