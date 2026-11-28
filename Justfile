@@ -1,3 +1,10 @@
+# theme/dev is its own package (d3, katex, shiki for the page scripts), installed beside the root.
+
+# Install the root and theme/dev packages, as CI does
+setup:
+  pnpm install --frozen-lockfile
+  pnpm --dir theme/dev install --frozen-lockfile
+
 new *args:
   python scripts/create_tree.py {{ args }}
 
@@ -186,3 +193,7 @@ quiver-vendor *commit:
 # Re-vendor @forester/core and the language server from vscode-forester (default ../../vscode-extensions/vscode-forester)
 vendor-forester *args:
     pnpm exec tsx scripts/vendor-forester.ts {{ args }}
+
+# Re-vendor @appulsauce/snap-guides (the flow board's snapping) from ../../web-tooling/snap-guides
+vendor-snap-guides *args:
+    pnpm exec tsx scripts/vendor-snap-guides.ts {{ args }}
