@@ -34,7 +34,7 @@ const TREES = "trees/**/*.tree";
 const OUT_REL = "output/notes/source-map.json";
 
 const CODE_DEPS = [
-  "scripts/build/tree-scan.ts",
+  "vendor/forester-core/dist/*.js",
   "scripts/build/source-links/*.ts",
   "scripts/build/stages/source-map.ts",
 ];

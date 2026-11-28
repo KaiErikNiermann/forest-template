@@ -8,3 +8,5 @@ export * from './addresses.js';
 export * from './tree-writes.js';
 export * from './new-tree.js';
 export * from './verbatim.js';
+export * from './tree-scan.js';
+export * from './links.js';

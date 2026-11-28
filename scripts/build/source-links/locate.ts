@@ -13,7 +13,7 @@
  * Addresses are compared case-insensitively by the compiler (URI_util.ml), so
  * `008j` and `008J` are the same tree; the map is keyed case-folded to match.
  */
-import { scanSource, lineStarts, lineOf, fileIdOf } from "../tree-scan";
+import { scanSource, lineStarts, lineOf, fileIdOf } from "@forester/core";
 
 export interface SourceLocation {
   /** Repo-relative POSIX path — `trees/00E0.tree`. Never absolute: it ships. */

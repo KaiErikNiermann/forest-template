@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import type { Stage } from "../types";
-import { attributeEdges, type GraphEdge, type SourceNode } from "../graph/edges";
+import { attributeEdges, type GraphEdge, type SourceNode } from "@forester/core";
 
 /**
  * Run the vendored extractor against `trees/` to produce
@@ -8,7 +8,8 @@ import { attributeEdges, type GraphEdge, type SourceNode } from "../graph/edges"
  * `forester query all`; the orchestrator just invokes it.
  *
  * The extractor's *nodes* are taken as-is. Its *edges* are recomputed here (see
- * graph/edges.ts): it attributes a link to every node sharing the source file,
+ * @forester/core links.ts): the vendored extractor predates that fix and
+ * attributes a link to every node sharing the source file,
  * so each inline `\subtree` inherits the whole file's links and each repeated
  * mention becomes another parallel edge — on a ~750-node forest that turned 1.5k
  * real links into 49,726 edges, one SVG <line> apiece, which is enough to OOM
@@ -43,7 +44,7 @@ export const graphData: Stage<"graph-data"> = {
     "vendor/graph-view/extract",
     "build/graph-view.lock",
     // Edge attribution is part of the output shape: an edit here must rebuild.
-    "scripts/build/graph/edges.ts",
+    "vendor/forester-core/dist/*.js",
     "scripts/build/stages/graph-data.ts",
   ],
   outputs: ["output/notes/graph/data.json"],

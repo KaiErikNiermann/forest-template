@@ -25,7 +25,7 @@
  * continuation while depth is positive, whatever it looks like.
  */
 
-import { lineOf, lineStarts, scanSource } from "./tree-scan";
+import { lineOf, lineStarts, scanSource } from "@forester/core";
 
 /** Commands that may appear in the leading frontmatter run of a tree. */
 export const FRONTMATTER_CMD =
@@ -202,7 +202,7 @@ export const setStyleMeta = (
  * subtree. A meta written to the enclosing file therefore sits outside that
  * document entirely and is never read (see `/__dev/style` in server.ts).
  *
- * Boundaries come from `tree-scan`, the forest's one brace-aware scan of a tree
+ * Boundaries come from @forester/core's `scanSource`, the one brace-aware scan of a tree
  * source, rather than a scanner of our own: a second implementation that
  * disagreed about where a subtree ends would splice a `\meta` into content, and
  * forester treats that as a hard error.

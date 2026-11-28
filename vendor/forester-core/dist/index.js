@@ -24,3 +24,5 @@ __exportStar(require("./addresses.js"), exports);
 __exportStar(require("./tree-writes.js"), exports);
 __exportStar(require("./new-tree.js"), exports);
 __exportStar(require("./verbatim.js"), exports);
+__exportStar(require("./tree-scan.js"), exports);
+__exportStar(require("./links.js"), exports);
