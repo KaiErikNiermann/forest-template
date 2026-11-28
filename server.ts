@@ -15,6 +15,8 @@ import { handleArena } from "./scripts/symbol-arena/routes";
 import { viewBundle } from "./scripts/build/prose/bundle-view";
 import { isFieldRequest, isInsertRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./scripts/build/prose/load";
 import { forestTaxa } from "./scripts/build/taxa";
+import { forestClaims } from "./scripts/build/addresses";
+import { nextAddress } from "@forester/core";
 import { DevLanguageServer } from "./scripts/dev-lsp";
 import type { ViewFile } from "./scripts/build/prose/view";
 import { themeBootstrap } from "./scripts/build/render/shell";
@@ -1502,6 +1504,17 @@ app.use((req, res: ServerResponse, next) => {
   if (pathOnly !== "/__dev/taxa") { next(); return; }
   if (!devGuard(req, res, "GET")) return;
   forestTaxa(PROJECT_ROOT).then((taxa) => sendJson(res, 200, { taxa })).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+});
+
+// GET /__dev/next-address?prefix=P — the address `forester new --prefix P` would allocate,
+// from @forester/core's port of the compiler's allocator (scripts/build/addresses.ts).
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/next-address") { next(); return; }
+  if (!devGuard(req, res, "GET")) return;
+  const prefix = new URLSearchParams(query.replace(/^\?/, "")).get("prefix");
+  if (prefix !== null && !/^[\w-]{0,64}$/.test(prefix)) { sendJson(res, 400, { reason: "a prefix is letters, digits, _ and -" }); return; }
+  forestClaims(PROJECT_ROOT).then((claims) => sendJson(res, 200, { address: nextAddress(claims, { prefix }) })).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
 });
 
 // The AST view's page and its bundle.

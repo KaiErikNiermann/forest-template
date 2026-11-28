@@ -4,3 +4,6 @@ export * from './command-metadata.js';
 export * from './meta-keys.js';
 export * from './taxa.js';
 export * from './completion.js';
+export * from './addresses.js';
+export * from './tree-writes.js';
+export * from './new-tree.js';

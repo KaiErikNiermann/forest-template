@@ -20,3 +20,6 @@ __exportStar(require("./command-metadata.js"), exports);
 __exportStar(require("./meta-keys.js"), exports);
 __exportStar(require("./taxa.js"), exports);
 __exportStar(require("./completion.js"), exports);
+__exportStar(require("./addresses.js"), exports);
+__exportStar(require("./tree-writes.js"), exports);
+__exportStar(require("./new-tree.js"), exports);
