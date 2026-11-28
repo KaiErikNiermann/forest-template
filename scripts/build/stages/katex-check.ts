@@ -1,44 +1,32 @@
-import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { createRequire } from "node:module";
 import katex from "katex";
 import { hashFiles } from "../hash";
-import { fromHtml } from "hast-util-from-html";
-import type { Root, RootContent } from "hast";
+import { fileHash } from "../file-hash";
+import { parseTree } from "../render/parse";
 import type { Stage, StageContext } from "../types";
-import {
-  KATEX_MACROS,
-  MATH_IGNORED_TAGS,
-  extractMath,
-  katexTrust,
-} from "../../../theme/dev/javascript-source/katex-config";
+import { KATEX_MACROS, katexTrust } from "../../../theme/dev/javascript-source/katex-config";
 
 /**
- * katex-check — fail the build on math the browser cannot render.
+ * katex-check — fail the build on math KaTeX cannot render.
  *
- * Forester does not render math; it emits `\(…\)` and the browser runs KaTeX at
- * load time (theme/dev/javascript-source/forester.ts). When KaTeX throws,
- * `katex/contrib/auto-render` catches the ParseError, logs to a console nobody
- * has open, and appends the raw TeX to the DOM — so a broken formula ships as
- * the literal string `\textsc {U-pi}` and nothing anywhere goes red.
+ * Formulas are rendered at build time (render/math.ts) with KaTeX's
+ * throwOnError off, so a broken one ships as KaTeX's inline error and nothing
+ * else goes red. This stage checks every distinct formula with the same
+ * settings (katex-config.ts) and fails the build on a ParseError.
  *
- * The check is possible at build time because the math in the published HTML is
- * already fully macro-expanded by forester (`\LT` has become
- * `\htmlData{notation=00GG}{\operatorname{\textrm{LT}}}` by then). This stage
- * therefore sees byte-identical input to the browser and needs no macro table
- * of its own — it shares forester.ts's exact settings via katex-config.ts.
+ * It reads forester's XML, through the renderer's own parser (parseTree), so it
+ * sees exactly the TeX the renderer hands KaTeX: the math there is already
+ * macro-expanded by forester, transclusions included. (It used to read the
+ * published HTML for `\(…\)`, which build-time math removed: from then on it
+ * found no formula at all, while reading every page, 7 s after each edit.)
  *
  * Two severities:
  *   - hard   a ParseError. The formula does not render. Fails the build.
  *   - soft   a `strict` diagnostic (an unrecognised Unicode character, `\\` in
  *            display mode). It renders, but with fallback metrics. Warns.
- *
- * Reading the PUBLISHED html rather than forester's XML is deliberate: the page
- * is what the browser gets, transclusions included, so a formula that only
- * appears via transclusion is still covered.
  */
-
-const PAGES = "output/notes/**/index.html";
+const PAGES = "output/notes/**/index.xml";
 const OUT_REL = "build/katex-check.json";
 /**
  * Per-page extraction cache. Under `build/.cache/`, so `pnpm clean` clears it
@@ -48,6 +36,9 @@ const EXTRACT_REL = "build/.cache/katex-check.pages.json";
 const CODE_DEPS = [
   "theme/dev/javascript-source/katex-config.ts",
   "scripts/build/stages/katex-check.ts",
+  // What counts as a formula is the renderer's parse.
+  "scripts/build/render/parse.ts",
+  "scripts/build/render/ast.ts",
 ];
 
 /** Pages listed per distinct formula before the report starts eliding. */
@@ -83,8 +74,6 @@ export interface KatexReport {
   readonly soft: readonly SoftDiagnostic[];
 }
 
-const IGNORED = new Set<string>(MATH_IGNORED_TAGS);
-
 /** One distinct formula, and every page it is rendered on. */
 interface FormulaUse {
   readonly tex: string;
@@ -101,11 +90,10 @@ type PageUse = readonly [formula: number, runs: number];
 /**
  * Extraction cache — the parse half of this stage, per page.
  *
- * Parsing the published HTML is ~98% of the run (7.2s against 0.16s to render
- * every distinct formula), and a tree edit republishes a handful of pages out
- * of ~880. Keyed on each page's own bytes, so an untouched page is never
- * re-parsed; `fingerprint` covers the code that decides what counts as math, so
- * editing katex-config.ts re-parses everything.
+ * Parsing pages is most of the run, and an edit changes a handful of them out
+ * of ~960. Keyed on each page's content hash (file-hash.ts, which reads a file
+ * only when its size or mtime changed), so an untouched page is neither read
+ * nor parsed; `fingerprint` covers the code that decides what counts as math.
  *
  * Formulas are interned into a shared dictionary rather than repeated per page:
  * transclusion means the same TeX recurs across hundreds of pages, and 368k
@@ -134,21 +122,9 @@ const formulaKey = (tex: string, display: boolean): string => `${display ? "D" :
 const texOf = (key: string): string => key.slice(2);
 const displayOf = (key: string): boolean => key.startsWith("D");
 
-/** Text of every node the browser would hand to auto-render, ignoredTags pruned. */
-function mathBearingText(node: Root | RootContent, sink: string[]): void {
-  if (node.type === "text") {
-    sink.push(node.value);
-    return;
-  }
-  if (node.type === "element" && IGNORED.has(node.tagName)) return;
-  if (node.type === "element" || node.type === "root") {
-    for (const child of node.children) mathBearingText(child, sink);
-  }
-}
-
-/** `output/notes/00BJ/index.html` → `00BJ`. */
+/** `output/notes/00BJ/index.xml` → `00BJ`. */
 const pageOf = (rel: string): string =>
-  rel.replace(/^output\/notes\//, "").replace(/\/index\.html$/, "") || "index";
+  rel.replace(/^output\/notes\//, "").replace(/\/index\.xml$/, "") || "index";
 
 /**
  * The build gate must agree with the browser about what parses, so it has to be
@@ -168,17 +144,28 @@ function assertKatexVersionsAgree(ctx: StageContext): void {
   }
 }
 
-/** Parse one page and count each distinct formula, in first-encounter order. */
-function extractPage(html: string): ReadonlyMap<string, number> {
-  const texts: string[] = [];
-  mathBearingText(fromHtml(html), texts);
+/**
+ * Parse one page's XML as the renderer does and count each distinct formula, in
+ * first-encounter order: every `tex` node anywhere in the parse (titles,
+ * mainmatter, transcluded subtrees, backmatter).
+ */
+export function extractPage(xml: string): ReadonlyMap<string, number> {
   const uses = new Map<string, number>();
-  for (const text of texts) {
-    for (const { tex, display } of extractMath(text)) {
-      const key = formulaKey(tex, display);
-      uses.set(key, (uses.get(key) ?? 0) + 1);
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
     }
-  }
+    if (value === null || typeof value !== "object") return;
+    const node = value as { readonly type?: unknown; readonly value?: unknown; readonly display?: unknown };
+    if (node.type === "tex" && typeof node.value === "string") {
+      const key = formulaKey(node.value, node.display === "block");
+      uses.set(key, (uses.get(key) ?? 0) + 1);
+      return;
+    }
+    for (const child of Object.values(value)) visit(child);
+  };
+  visit(parseTree(xml));
   return uses;
 }
 
@@ -264,14 +251,14 @@ async function collectFormulas(
   for (const abs of files) {
     // ctx.fs.glob yields absolute paths; the page id comes from the relative one.
     const page = pageOf(path.relative(ctx.root, abs));
-    const content = await ctx.fs.read(abs);
-    const key = createHash("sha256").update(content).digest("hex");
+    const key = await fileHash(ctx.root, abs);
+    if (key === null) continue; // vanished since the glob: seen again next run
     const hit = cached.get(page);
     let uses: ReadonlyMap<string, number>;
     if (hit && hit.key === key) {
       uses = hit.uses;
     } else {
-      uses = extractPage(content.toString("utf-8"));
+      uses = extractPage((await ctx.fs.read(abs)).toString("utf-8"));
       parsed += 1;
     }
     pages.set(page, { key, uses });
@@ -367,6 +354,8 @@ function reportFailures(ctx: StageContext, failures: readonly MathFailure[]): ne
 
 export const katexCheck: Stage<"katex-check"> = {
   name: "katex-check",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: ["publish"],
   inputs: [PAGES, ...CODE_DEPS],
   outputs: [OUT_REL],

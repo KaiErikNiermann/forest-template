@@ -1,0 +1,23 @@
+[
+  { "id": "to-arrow", "tex": "A \\to B", "note": "arrow spacing" },
+  { "id": "to-chain", "tex": "f : A \\to B \\to C", "note": "arrow spacing" },
+  { "id": "texttt", "tex": "\\texttt{El}", "note": "\\texttt in Inconsolata" },
+  { "id": "texttt-sub", "tex": "\\texttt{El}_i", "note": "subscript on \\texttt" },
+  { "id": "cf", "tex": "\\cf{succ}\\, n", "note": "the forest's \\cf macro" },
+  { "id": "vdots", "tex": "\\vdots" },
+  { "id": "vdots-ctx", "tex": "\\Gamma, x_1 : A_1, \\ldots, x_n : A_n" },
+  { "id": "mathcal", "tex": "\\mathcal{C}" },
+  { "id": "mathcal-app", "tex": "\\mathcal{F}(X) \\to \\mathcal{G}(Y)" },
+  { "id": "subscript", "tex": "x_i + y_{j+1}" },
+  { "id": "equiv", "tex": "a \\equiv b" },
+  { "id": "vdash", "tex": "\\Gamma \\vdash e : A" },
+  { "id": "models", "tex": "\\Gamma \\models \\varphi" },
+  { "id": "nvdash", "tex": "\\Gamma \\nvDash \\varphi" },
+  { "id": "angle", "tex": "\\langle a, b \\rangle" },
+  { "id": "text-or", "tex": "\\varphi \\text{ or } \\psi" },
+  { "id": "square", "tex": "\\square" },
+  { "id": "square-use", "tex": "\\square A" },
+  { "id": "euler-latin", "tex": "a b c f g x y z" },
+  { "id": "euler-greek", "tex": "\\alpha \\beta \\gamma \\varphi \\psi" },
+  { "id": "euler-sum", "tex": "a + b = c" }
+]

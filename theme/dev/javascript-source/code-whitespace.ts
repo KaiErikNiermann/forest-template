@@ -3,14 +3,12 @@ const NEWLINE = /\r\n?/g;
 const splitLines = (text: string): string[] => text.replace(NEWLINE, "\n").split("\n");
 
 const trimEmptyEdges = (lines: string[]): string[] => {
-  const result = [...lines];
-  while (result.length > 0 && result[0].trim() === "") {
-    result.shift();
-  }
-  while (result.length > 0 && result[result.length - 1].trim() === "") {
-    result.pop();
-  }
-  return result;
+  const isBlank = (line: string): boolean => line.trim() === "";
+  const start = lines.findIndex((line) => !isBlank(line));
+  if (start === -1) return [];
+  let end = lines.length;
+  while (end > start && isBlank(lines[end - 1] ?? "")) end -= 1;
+  return lines.slice(start, end);
 };
 
 const getMinimumIndent = (lines: string[]): number => {
@@ -35,6 +33,16 @@ const removeIndent = (lines: string[], indent: number): string[] => {
   });
 };
 
+/**
+ * Strip the blank edge lines and the common indent from a code body.
+ *
+ * Runs at build time (scripts/build/render/content.ts, `renderHtml`), so the
+ * HTML a visitor first paints already has the final text. Forester keeps the
+ * whitespace around a macro body verbatim, so `\codeblock{lean}{\n  x\n}` reaches
+ * the page as `<code>\n  x\n</code>`: a leading newline after `<code>` is not
+ * dropped by the HTML parser the way one after `<pre>` is, so it paints as a
+ * blank first line plus the body's indent.
+ */
 export const normalizeCodeWhitespace = (textContent = ""): string => {
   if (!textContent) {
     return "";
@@ -48,16 +56,3 @@ export const normalizeCodeWhitespace = (textContent = ""): string => {
   const dedented = removeIndent(trimmed, minIndent);
   return dedented.join("\n");
 };
-
-export const normalizeCodeNode = (node: Element | null | undefined): void => {
-  if (!node) {
-    return;
-  }
-  const current = node.textContent ?? "";
-  const normalized = normalizeCodeWhitespace(current);
-  if (normalized !== current) {
-    node.textContent = normalized;
-  }
-};
-
-export default normalizeCodeNode;

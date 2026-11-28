@@ -90,6 +90,8 @@ function lines(group: readonly (readonly [string, readonly Finding[]])[]): reado
 
 export const macroCheck: Stage<"macro-check"> = {
   name: "macro-check",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: [],
   inputs: [TREES, ...CODE_DEPS],
   outputs: [OUT_REL],

@@ -14,7 +14,7 @@
  * Verso's — is important. So this beats all of them from any layer.
  *
  * Not `transition: none`: a zero-length transition still fires transitionend,
- * which scripts that wait for it (the drawer's, the modal's) rely on.
+ * which scripts that wait for it (the code modal's) rely on.
  */
 
 @media (prefers-reduced-motion: reduce) {

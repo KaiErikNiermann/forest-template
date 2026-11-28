@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import * as path from "node:path";
+import { fileHash } from "./file-hash";
 import type { StageContext } from "./types";
 
 /**
@@ -63,8 +64,9 @@ export type IncrementalOptions = Readonly<{
 const cacheFile = (root: string, cacheId: string): string =>
   path.join(root, "build", ".cache", `${cacheId}.files.json`);
 
-const keyOf = (fingerprint: string, content: Buffer): string =>
-  createHash("sha256").update(fingerprint).update("\0").update(content).digest("hex");
+/** A page's key: the stage fingerprint and the page's content hash (file-hash.ts: read only when its stat data changed). */
+const keyOf = (fingerprint: string, contentHash: string): string =>
+  createHash("sha256").update(fingerprint).update("\0").update(contentHash).digest("hex");
 
 const toPosix = (p: string): string => p.split(path.sep).join("/");
 
@@ -94,8 +96,9 @@ export const incrementalMap = async (
     for (let i = cursor++; i < inputs.length; i = cursor++) {
       const abs = inputs[i]!;
       const inputRel = toPosix(path.relative(opts.inRoot, abs));
-      const content = await ctx.fs.read(abs);
-      const key = keyOf(opts.fingerprint, content);
+      const contentHash = await fileHash(ctx.root, abs);
+      if (contentHash === null) continue; // vanished since the glob
+      const key = keyOf(opts.fingerprint, contentHash);
       next[inputRel] = key;
 
       const outAbs = path.join(opts.outRoot, toOutRel(inputRel));
@@ -106,13 +109,13 @@ export const incrementalMap = async (
         }
         // Output may have been rewritten out-of-band — re-copy unless it still
         // matches. For a faithful copy the output bytes equal the input bytes,
-        // so they hash to the same key.
-        if (keyOf(opts.fingerprint, await ctx.fs.read(outAbs)) === key) {
+        // so they have the same content hash.
+        if ((await fileHash(ctx.root, outAbs)) === contentHash) {
           skipped += 1;
           continue;
         }
       }
-      const out = await opts.render(content, inputRel, abs);
+      const out = await opts.render(await ctx.fs.read(abs), inputRel, abs);
       await ctx.fs.mkdir(path.dirname(outAbs));
       await ctx.fs.write(outAbs, out);
       processed += 1;

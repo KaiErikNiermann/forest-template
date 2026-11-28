@@ -1,18 +1,26 @@
+import * as path from "node:path";
+
 import type { Stage } from "../types";
 
 /**
- * Canonical sync of theme files into output/notes/. Forester also copies
- * some theme files during its build, but we keep this stage as the explicit
- * source of truth — that way bundle-js → output/notes/forester.js is visible
- * in the dep graph and not hidden inside forester's own copy logic.
+ * The theme files pages load, put into output/notes/: the bundled script and
+ * stylesheet, the fonts, the site icon. The only copy: forester runs with
+ * --no-theme (stages/forester.ts). Everything else in theme/ is a source
+ * bundled by another stage (css/, katex.min.css, graph/, flow/) or not for
+ * the site (dev/, simplebnf.sty).
  */
 export const themeSync: Stage<"theme-sync"> = {
   name: "theme-sync",
   dependsOn: ["bundle-js", "bundle-css", "forester"],
-  inputs: ["theme/style.css", "theme/forester.js"],
-  outputs: ["output/notes/style.css", "output/notes/forester.js"],
+  inputs: ["theme/style.css", "theme/forester.js", "theme/fonts/**", "theme/notes-icon.svg"],
+  outputs: ["output/notes/style.css", "output/notes/forester.js", "output/notes/fonts/**", "output/notes/notes-icon.svg"],
   run: async (ctx) => {
-    await ctx.fs.copy(`${ctx.root}/theme/style.css`, `${ctx.root}/output/notes/style.css`);
-    await ctx.fs.copy(`${ctx.root}/theme/forester.js`, `${ctx.root}/output/notes/forester.js`);
+    for (const file of ["style.css", "forester.js", "notes-icon.svg"]) {
+      await ctx.fs.copy(`${ctx.root}/theme/${file}`, `${ctx.root}/output/notes/${file}`);
+    }
+    for (const font of await ctx.fs.glob(["theme/fonts/**"])) {
+      const rel = path.relative(`${ctx.root}/theme`, font);
+      await ctx.fs.copy(font, `${ctx.root}/output/notes/${rel}`);
+    }
   },
 };

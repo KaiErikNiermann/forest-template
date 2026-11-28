@@ -34,9 +34,21 @@
   font-weight: 200;
 }
 
+/* The icon group is one box centred on the middle of the header's capitals
+   (the `[slug]` brackets and digits), which is where a glyph beside them reads
+   as level. `vertical-align: middle` centred on the lowercase x-height instead,
+   and put the graph glyph 1.9px low on a 24px header. The box has no baseline
+   of its own; the one synthesised for it is the bottom of its content (inside
+   the buttons' padding), so that sits on the text baseline and is raised by
+   half the cap height less half the icon. */
 .header-actions {
-  display: inline;
+  --_icon: 0.62em;
+  --_pad: 2px;
+
+  display: inline-flex;
+  align-items: center;
   position: relative;
+  vertical-align: calc(0.5cap - var(--_icon) / 2);
 }
 
 /* The per-tree icon buttons beside the [slug] in each header: "open in graph
@@ -48,11 +60,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  vertical-align: middle;
   box-shadow: none;
   color: var(--muted-color);
   border-radius: var(--radius-md);
-  padding: 2px;
+  padding: var(--_pad);
   opacity: 0.7;
   transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
@@ -64,8 +75,17 @@
 .graph-button svg,
 .source-button svg {
   display: block;
-  inline-size: 0.62em;
-  block-size: 0.62em;
+  flex: none;
+  inline-size: var(--_icon);
+  block-size: var(--_icon);
+}
+
+/* lucide-code-xml draws 16 of its 24 units tall and lucide-share-2 draws 20,
+   so at the same box size the code glyph looked a size smaller. Scaled by
+   20/16, the two have the same ink height. */
+.source-button svg {
+  inline-size: calc(var(--_icon) * 20 / 16);
+  block-size: calc(var(--_icon) * 20 / 16);
 }
 
 .graph-button:hover,
@@ -96,7 +116,7 @@
   position: absolute;
   inset-inline-start: 100%;
   inset-block-start: 50%;
-  transform: translateY(-50%);
+  translate: 0 -50%;
   margin-inline-start: 0.2em;
   opacity: 0;
 }

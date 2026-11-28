@@ -7,6 +7,13 @@ import { incrementalMap } from "../incremental";
 const IN_DIR = "build/stage/xslt";
 const OUT_DIR = "build/stage/inline-verso";
 const FRAGMENTS_DIR = "build/verso";
+/**
+ * A page that may have a placeholder: an element whose class includes
+ * verso-snippet, as the renderer writes it. Wider than the selector below
+ * (verso-snippet--missing matches too), never narrower; the stylesheet and
+ * script names that contain the word are not in a class attribute.
+ */
+const PLACEHOLDER = /class="[^"]*\bverso-snippet\b/;
 
 /**
  * inline-verso preprocessor: read build/stage/xslt/<id>/index.html, splice
@@ -63,7 +70,11 @@ export const inlineVerso: Stage<"inline-verso"> = {
       outRoot,
       fingerprint,
       render: async (content, rel) => {
-        const $ = cheerio.load(content.toString("utf-8"));
+        const text = content.toString("utf-8");
+        // Most pages have no placeholder: passed on as they are, not parsed and written again
+        // (2026-11-27: an edit to 0007 sent 32 pages, 59 MB, through here at ~4 s).
+        if (!PLACEHOLDER.test(text)) return text;
+        const $ = cheerio.load(text);
         const placeholders = $(".verso-snippet").toArray();
         const pageUnresolved: string[] = [];
 

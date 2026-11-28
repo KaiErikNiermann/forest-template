@@ -23,7 +23,6 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-
 from urllib.request import urlopen
 
 from lxml import html  # type: ignore[import-untyped]
@@ -135,7 +134,7 @@ def generate_book_lean(anchors: list[tuple[str, list[str]]]) -> str:
 
 def run_lake(args: list[str]) -> None:
     log.info("$ lake %s  (cwd=%s)", " ".join(args), MANUAL_DIR.relative_to(ROOT))
-    res = subprocess.run(["lake", *args], cwd=MANUAL_DIR, capture_output=True, text=True)
+    res = subprocess.run(["lake", *args], cwd=MANUAL_DIR, capture_output=True, text=True)  # noqa: PLW1510  # exit code checked below, with output
     if res.returncode != 0:
         log.error("lake %s failed (exit %d)", " ".join(args), res.returncode)
         sys.stderr.write(res.stdout)
@@ -163,6 +162,8 @@ def extract_fragment_and_assets(anchor: str) -> tuple[str, str | None, str | Non
     for h in section.xpath('./h1'):
         section.remove(h)
     fragment = html.tostring(section, encoding="unicode", method="html")
+    if isinstance(fragment, bytes):  # lxml's stubs also allow bytes; decode to honour str
+        fragment = fragment.decode("utf-8")
 
     # Inline style: the big <style>…</style> block in <head>
     style_el = doc.xpath('//head/style')
@@ -195,16 +196,8 @@ def rewrite_asset_urls(text: str) -> str:
     )
 
 
-def main() -> int:
-    if not EXAMPLES_FILE.exists():
-        log.warning("no %s — nothing to build", EXAMPLES_FILE.relative_to(ROOT))
-        return 0
-
-    BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    HASH_FILE.parent.mkdir(parents=True, exist_ok=True)
-    ASSETS_OUT.mkdir(parents=True, exist_ok=True)
-
-    current_hash = hash_inputs()
+def early_exit_code(current_hash: str) -> int | None:
+    """Return an exit code when the build can be skipped, else ``None``."""
     cached_hash = HASH_FILE.read_text().strip() if HASH_FILE.exists() else ""
     populated = any(BUILD_DIR.glob("*.html"))
 
@@ -218,6 +211,65 @@ def main() -> int:
             return 0
         log.error("lake not found and no committed fragments — install elan or commit build/verso/")
         return 1
+    return None
+
+
+def write_fragments(anchors: list[tuple[str, list[str]]]) -> tuple[str | None, str | None]:
+    """Write each anchor's fragment and the manifest; return the first shared style and script."""
+    shared_style: str | None = None
+    shared_script: str | None = None
+    manifest: list[str] = []
+    for name, _ in anchors:
+        fragment, style, script = extract_fragment_and_assets(name)
+        (BUILD_DIR / f"{name}.html").write_text(rewrite_asset_urls(fragment))
+        manifest.append(name)
+        if shared_style is None and style:
+            shared_style = style
+        if shared_script is None and script:
+            shared_script = rewrite_asset_urls(script)
+
+    (BUILD_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    return shared_style, shared_script
+
+
+def copy_runtime_files() -> None:
+    """Copy Verso's runtime files into the assets directory.
+
+    book.css is intentionally NOT copied — we don't want Verso book chrome
+    bleeding into Forester pages; the .hl.lean styling lives in the inline
+    <style> that extract_fragment_and_assets returns."""
+    (ASSETS_OUT / "-verso-data").mkdir(parents=True, exist_ok=True)
+    for relpath in ["verso-vars.css", "-verso-docs.json"]:
+        src = HTML_OUT / relpath
+        if src.exists():
+            shutil.copy(src, ASSETS_OUT / relpath)
+    for relpath in ["popper.min.js", "tippy-bundle.umd.min.js", "tippy-border.css"]:
+        src = HTML_OUT / "-verso-data" / relpath
+        if src.exists():
+            shutil.copy(src, ASSETS_OUT / "-verso-data" / relpath)
+
+
+def vendor_marked() -> None:
+    """Vendor marked.min.js for docstring markdown rendering inside hovers."""
+    if not MARKED_CACHE.exists():
+        log.info("fetching marked@%s once into %s", MARKED_VERSION, MARKED_CACHE.relative_to(ROOT))
+        with urlopen(MARKED_URL, timeout=30) as resp:
+            MARKED_CACHE.write_bytes(resp.read())
+    shutil.copy(MARKED_CACHE, ASSETS_OUT / "marked.min.js")
+
+
+def main() -> int:
+    if not EXAMPLES_FILE.exists():
+        log.warning("no %s — nothing to build", EXAMPLES_FILE.relative_to(ROOT))
+        return 0
+
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    HASH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ASSETS_OUT.mkdir(parents=True, exist_ok=True)
+
+    current_hash = hash_inputs()
+    if (code := early_exit_code(current_hash)) is not None:
+        return code
 
     anchors = parse_anchors(EXAMPLES_FILE.read_text())
     if not anchors:
@@ -232,19 +284,7 @@ def main() -> int:
     # lake exe docs writes _out/html-multi/<anchor>/index.html for each top-level Verso heading
     run_lake(["exe", "docs"])
 
-    shared_style: str | None = None
-    shared_script: str | None = None
-    manifest: list[str] = []
-    for name, _ in anchors:
-        fragment, style, script = extract_fragment_and_assets(name)
-        (BUILD_DIR / f"{name}.html").write_text(rewrite_asset_urls(fragment))
-        manifest.append(name)
-        if shared_style is None and style:
-            shared_style = style
-        if shared_script is None and script:
-            shared_script = rewrite_asset_urls(script)
-
-    (BUILD_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2))
+    shared_style, shared_script = write_fragments(anchors)
 
     # Write deduplicated assets
     if shared_style:
@@ -252,25 +292,8 @@ def main() -> int:
     if shared_script:
         (ASSETS_OUT / "verso-snippet-init.js").write_text(shared_script)
 
-    # Copy runtime files. book.css is intentionally NOT copied — we don't want
-    # Verso book chrome bleeding into Forester pages; the .hl.lean styling lives
-    # in the inline <style> we just extracted.
-    (ASSETS_OUT / "-verso-data").mkdir(parents=True, exist_ok=True)
-    for relpath in ["verso-vars.css", "-verso-docs.json"]:
-        src = HTML_OUT / relpath
-        if src.exists():
-            shutil.copy(src, ASSETS_OUT / relpath)
-    for relpath in ["popper.min.js", "tippy-bundle.umd.min.js", "tippy-border.css"]:
-        src = HTML_OUT / "-verso-data" / relpath
-        if src.exists():
-            shutil.copy(src, ASSETS_OUT / "-verso-data" / relpath)
-
-    # Vendor marked.min.js for docstring markdown rendering inside hovers.
-    if not MARKED_CACHE.exists():
-        log.info("fetching marked@%s once into %s", MARKED_VERSION, MARKED_CACHE.relative_to(ROOT))
-        with urlopen(MARKED_URL, timeout=30) as resp:
-            MARKED_CACHE.write_bytes(resp.read())
-    shutil.copy(MARKED_CACHE, ASSETS_OUT / "marked.min.js")
+    copy_runtime_files()
+    vendor_marked()
 
     HASH_FILE.write_text(current_hash)
     log.info("wrote %d fragments, assets in %s", len(anchors), ASSETS_OUT.relative_to(ROOT))

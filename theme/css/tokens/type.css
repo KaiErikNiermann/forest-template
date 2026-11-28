@@ -21,4 +21,13 @@
      body, pre, pre.code-block, img.tex-diagram and .verso-snippet. */
   --ligatures: common-ligatures contextual discretionary-ligatures historical-ligatures;
   --ligature-features: "calt" 1, "liga" 1, "dlig" 1, "hlig" 1;
+
+  /* \texttt in math (KaTeX on the page, MathLive in the editors): the face and
+     its size relative to the math around it. The default is the LaTeX
+     figures' own, Inconsolata at 0.92 (\usepackage[scaled=0.92]{inconsolata}
+     in trees/erct-latex-preamble.tree), so a formula reads the same in prose,
+     in a drawing and while edited. Rebind both to taste; the dev panel offers
+     a few (scripts/dev/theme-ui.ts). */
+  --math-mono-font: "Inconsolata", ui-monospace, monospace;
+  --math-mono-scale: 0.92;
 }

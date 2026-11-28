@@ -14,5 +14,7 @@ export const serialize = (html: ElementContent): string => {
     // forester output is HTML, not XHTML; keep void elements + bare booleans.
     closeSelfClosing: false,
     tightSelfClosing: false,
+    // Formulas arrive as finished HTML (math.ts): written as they are.
+    allowDangerousHtml: true,
   });
 };

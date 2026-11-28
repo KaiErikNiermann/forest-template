@@ -27,7 +27,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { parseDefs, unwrap, type MacroDef } from "./build/macros";
+import { parseDefs, positionalBody, unwrap, type MacroDef } from "./build/macros";
 
 const ROOT = path.resolve(__dirname, "..");
 const MACROS = path.join(ROOT, "trees", "base-macros.tree");
@@ -71,10 +71,7 @@ function shimFor(def: MacroDef): string | null {
   const body = unwrap(def.body);
   if (!body.startsWith(String.raw`\operatorname`)) return null;
   // Forester's named params (`\arg1`) become LaTeX's positional ones (`#1`).
-  const latexBody = def.args.reduce(
-    (acc, arg, i) => acc.replaceAll(`\\${arg}`, `#${i + 1}`),
-    body,
-  );
+  const latexBody = positionalBody(def, body);
   const arity = def.args.length === 0 ? "" : `[${def.args.length}]`;
   return `\\providecommand{\\${def.name}}${arity}{${latexBody}}`;
 }

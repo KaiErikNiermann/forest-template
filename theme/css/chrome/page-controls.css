@@ -1,5 +1,5 @@
 /*
- * The fixed top-right cluster of page buttons: theme, comments, TOC.
+ * The fixed top-right cluster of page buttons: theme and comments.
  */
 
 /* Fixed top-right cluster of page-chrome buttons (theme + hide-comments). */
@@ -67,6 +67,5 @@
 .comments-toggle[aria-pressed='true'] { color: var(--muted-color); }
 
 /* `.page-control` sets display:flex, which would otherwise defeat the `hidden`
-   attribute — so a hidden control has to say so explicitly. This is what lets
-   #toc-toggle ship hidden and be revealed by JS only when it's useful. */
+   attribute — so a hidden control has to say so explicitly. */
 .page-control[hidden] { display: none; }

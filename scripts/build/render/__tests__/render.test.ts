@@ -102,13 +102,21 @@ test("comments attach to the tree that declares them (child, not parent)", () =>
   assert.equal((html.match(/class="comments"/g) ?? []).length, 1); // only the child's aside
 });
 
-test(String.raw`inline tex becomes \(..\) and block tex becomes \[..\]`, () => {
+test("formulas are rendered at build time: KaTeX HTML, no TeX delimiters left for the browser", () => {
   const html = renderForesterXml(doc(
     '<fr:title text="T">T</fr:title>',
-    '<html:p><fr:tex display="inline"><![CDATA[x]]></fr:tex></html:p><fr:tex display="block"><![CDATA[y]]></fr:tex>',
+    String.raw`<html:p><fr:tex display="inline"><![CDATA[x^2]]></fr:tex></html:p><fr:tex display="block"><![CDATA[\cf{y}]]></fr:tex>`,
   ));
-  assert.match(html, /\\\(x\\\)/);
-  assert.match(html, /\\\[y\\\]/);
+  assert.match(html, /<span class="katex">/, "inline math is KaTeX's HTML");
+  assert.match(html, /<span class="katex-display">/, "block math is KaTeX's display HTML");
+  assert.match(html, /<annotation encoding="application\/x-tex">x\^2<\/annotation>/, "the source rides along as MathML annotation");
+  assert.match(html, /<span class="mord texttt">y<\/span>/, String.raw`the forest's KaTeX macros apply (\cf is \texttt)`);
+  assert.doesNotMatch(html, /\\\(|\\\[/, String.raw`no \( or \[ is left in the page`);
+});
+
+test("a formula KaTeX cannot parse renders as KaTeX's inline error, not as a thrown build", () => {
+  const html = renderForesterXml(doc('<fr:title text="T">T</fr:title>', String.raw`<html:p><fr:tex display="inline"><![CDATA[\frac{a}]]></fr:tex></html:p>`));
+  assert.match(html, /class="katex-error"/);
 });
 
 test("links wrap nested text descendants in anchors", () => {
@@ -296,6 +304,17 @@ test("a data-table sits in a focusable scroll box", () => {
   assert.match(html, /<div class="table-scroll" tabindex="0"><table class="data-table"/);
 });
 
+test("only data cells long enough to wrap are marked data-wrap", () => {
+  const long = "a sentence long enough that it has to wrap";
+  const html = renderForesterXml(doc('<fr:title text="R">R</fr:title>', table(
+    `<html:tr><html:th>${long}</html:th><html:th>B</html:th></html:tr>` +
+    `<html:tr><html:td>${long}</html:td><html:td>✓</html:td></html:tr>`,
+  )));
+  assert.equal(html.match(/data-wrap="text"/g)?.length, 1, "one long td, header cells excluded");
+  assert.match(html, new RegExp(`<td data-wrap="text">${long}</td>`));
+  assert.match(html, /<td>✓<\/td>/);
+});
+
 test("a style meta applies align + width + a colgroup to its table", () => {
   // derive the id first, then style it
   const probe = renderForesterXml(doc('<fr:title text="R">R</fr:title>', table(TBL)));
@@ -427,4 +446,54 @@ test("html:pre around elements still drops inter-tag whitespace", () => {
     "<html:pre>\n  <html:code>a</html:code>\n</html:pre>",
   ));
   assert.match(html, /<pre><code>a<\/code><\/pre>/);
+});
+
+test("a subtree's source span reaches its section as data-src", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="Root">Root</fr:title>',
+    '<fr:tree show-metadata="false" fr:src="trees/x.tree:10-80"><fr:frontmatter><fr:title text="Sub">Sub</fr:title></fr:frontmatter><fr:mainmatter><html:p>in</html:p></fr:mainmatter></fr:tree>',
+  ));
+  assert.match(html, /<section lang="en" class="block hide-metadata" data-src="trees\/x\.tree:10-80">/);
+  // The page's own section names no span.
+  assert.doesNotMatch(html.slice(0, html.indexOf("data-src")), /<section[^>]*data-src/);
+});
+
+test("a link's source span reaches the page as data-src", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="Root">Root</fr:title>',
+    '<html:p><fr:link href="https://example.org" type="external" fr:src="trees/x.tree:3-30">t</fr:link></html:p>',
+  ));
+  assert.match(html, /<span class="link external" data-src="trees\/x\.tree:3-30">/);
+});
+
+test("source spans reach the page as data-src, and each formula is wrapped with its span", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="Root">Root</fr:title>',
+    String.raw`<html:p fr:src="trees/x.tree:10-40">a <fr:tex display="inline" fr:src="trees/x.tree:13-19"><![CDATA[a+b]]></fr:tex></html:p>`
+      + String.raw`<fr:tex display="block"><![CDATA[c]]></fr:tex>`,
+  ));
+  assert.match(html, /<p data-src="trees\/x\.tree:10-40">/);
+  assert.match(html, /<span class="tex-src" data-src="trees\/x\.tree:13-19" data-display="inline"><span class="katex">/);
+  assert.doesNotMatch(html, /fr:src/, "the XML spelling never reaches HTML");
+  assert.match(html, /<span class="katex-display">/, "a formula without a span is rendered too");
+  assert.doesNotMatch(html, /tex-src[^>]*><span class="katex-display"/, "and has no wrapper");
+});
+
+test("a drawing of its own is a block with its call's span; inside a figure only the figure has it", () => {
+  const spanned = (body: string): string => resource(body).replace('<fr:resource hash="deadbeef">', '<fr:resource hash="deadbeef" fr:src="trees/x.tree:50-90">');
+  const bare = renderForesterXml(doc('<fr:title text="R">R</fr:title>', spanned(TIKZ)));
+  assert.match(bare, /<span class="tex-block" data-src="trees\/x\.tree:50-90"><img src="\/notes\/deadbeef\.svg" class="tex-diagram"><\/span>/);
+  const inFigure = renderForesterXml(doc('<fr:title text="R">R</fr:title>', `<html:figure fr:src="trees/x.tree:50-90">${spanned(TIKZ)}</html:figure>`));
+  assert.equal(inFigure.match(/data-src="trees\/x\.tree:50-90"/g)?.length, 1);
+  assert.match(inFigure, /<figure data-src="trees\/x\.tree:50-90" class="tex-figure"/);
+  // Without a span (an older compiler), the drawing renders as before.
+  assert.doesNotMatch(renderForesterXml(doc('<fr:title text="R">R</fr:title>', resource(TIKZ))), /tex-block/);
+});
+
+test("a code block's body loses its edge newlines and common indent at build time", () => {
+  const html = renderForesterXml(doc(
+    '<fr:title text="R">R</fr:title>',
+    '<html:pre class="code-block language-lean">\n  <html:code class="language-lean">\n  def f :=\n    1\n</html:code>\n</html:pre>',
+  ));
+  assert.match(html, /<pre class="code-block language-lean"><code class="language-lean">def f :=\n {2}1<\/code><\/pre>/);
 });

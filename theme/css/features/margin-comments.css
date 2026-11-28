@@ -6,9 +6,12 @@
 /* --- margin comments (\comment) ----------------------------------------- */
 
 .has-margin-comments {
-  --prose-w: 60ex;
-  --rail-gap: 3ex;
-  --rail-w: 26ex;
+  /* Same unit as --article-column-w (see tokens/scale.css), in the same proportions as
+     the 60ex / 3ex / 26ex they replace: 60 x 0.495 = 29.7, 3 x 0.495 = 1.485,
+     26 x 0.495 = 12.87, which add up to 44.055em, the 89ex the article had. */
+  --prose-w: 29.7em;
+  --rail-gap: 1.485em;
+  --rail-w: 12.87em;
 }
 
 :root.has-margin-comments:not(.margin-comments-hidden) {

@@ -107,6 +107,23 @@
        url('fonts/eulervm/EulerMath-Regular.otf') format('opentype');
 }
 
+/* Inconsolata – \texttt in math (--math-mono-font); the LaTeX figures' typewriter face. Fontsource 5.3.0, OFL (fonts/inconsolata/OFL.txt). */
+@font-face {
+  font-display: swap;
+  font-family: 'Inconsolata';
+  font-style: normal;
+  font-weight: 400;
+  src: url('fonts/inconsolata/inconsolata-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-display: swap;
+  font-family: 'Inconsolata';
+  font-style: normal;
+  font-weight: 700;
+  src: url('fonts/inconsolata/inconsolata-latin-700-normal.woff2') format('woff2');
+}
+
 /* Libertinus Serif – used for KaTeX \text{} blocks */
 @font-face {
   font-display: swap;

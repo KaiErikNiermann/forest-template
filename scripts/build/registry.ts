@@ -5,6 +5,7 @@ import { d3Figures } from "./stages/d3-figures";
 import { extraLanguages } from "./stages/extra-languages";
 import { forester } from "./stages/forester";
 import { graphData } from "./stages/graph-data";
+import { flowPage } from "./stages/flow-page";
 import { graphPage } from "./stages/graph-page";
 import { graphVendor } from "./stages/graph-vendor";
 import { inlineAssets } from "./stages/inline-assets";
@@ -37,6 +38,7 @@ export const stages: readonly Stage[] = [
   graphVendor,
   graphData,
   graphPage,
+  flowPage,
   d3Figures,
   extraLanguages,
   notationRegistry,

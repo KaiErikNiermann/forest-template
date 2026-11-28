@@ -17,6 +17,7 @@ export const bundleJs: Stage<"bundle-js"> = {
     "theme/dev/package.json",
     "theme/dev/tsconfig.json",
     "highlight/*.ts",
+    "highlight/lean4/*.json",
   ],
   outputs: ["theme/forester.js"],
   run: async (ctx) => {

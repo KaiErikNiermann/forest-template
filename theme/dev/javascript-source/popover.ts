@@ -22,7 +22,7 @@ let closeTimer: number | null = null;
 
 /** The shared popover element, created on first use. */
 export const ensurePopover = (): HTMLElement => {
-  if (popover) return popover;
+  if (popover?.isConnected) return popover;
   const el = document.createElement("div");
   el.id = POPOVER_ID;
   el.className = "symref-preview";

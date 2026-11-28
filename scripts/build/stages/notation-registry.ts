@@ -161,6 +161,8 @@ const leafTitle = (nodes: readonly Content[]): readonly Content[] => {
 
 export const notationRegistry: Stage<"notation-registry"> = {
   name: "notation-registry",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: ["forester"],
   inputs: [BASE_MACROS, "output/notes/**/index.xml", ...CODE_DEPS],
   outputs: [OUT_REL],

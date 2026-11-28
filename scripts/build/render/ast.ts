@@ -21,6 +21,11 @@ export interface Tex {
   readonly type: "tex";
   readonly display: "block" | "inline";
   readonly value: string;
+  /**
+   * `fr:src`: `<file>:<start>-<end>`, the byte range of the author's source that
+   * produced this formula (the `#{…}` itself, or the macro call that made it).
+   */
+  readonly src?: string | undefined;
 }
 
 /** `<fr:link>` — intra-forest / external hyperlink wrapper. */
@@ -30,6 +35,8 @@ export interface Link {
   readonly title?: string | undefined;
   readonly displayUri?: string | undefined;
   readonly linkType?: string | undefined;
+  /** The source span that made the link (`fr:src`), passed on as `data-src`. */
+  readonly src?: string | undefined;
   readonly children: readonly Content[];
 }
 
@@ -77,6 +84,8 @@ export interface Resource {
    * preamble edit cannot orphan every saved figure width.
    */
   readonly latexBody: string | undefined;
+  /** The source that made it (`fr:src`): the `\tex` call or the macro call around it. */
+  readonly src: string | undefined;
   readonly content: readonly Content[];
 }
 

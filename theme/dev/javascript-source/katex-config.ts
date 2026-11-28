@@ -1,15 +1,17 @@
 /**
  * The KaTeX configuration, in one place.
  *
- * Math is rendered in the BROWSER (forester emits `\(…\)` and stops), so a
- * malformed formula is not a build error — `katex/contrib/auto-render` catches
- * the ParseError, calls `errorCallback`, and appends the raw source text to the
- * DOM. The page then quietly shows `\textsc {U-pi}` instead of small caps.
+ * Math is rendered at BUILD time (scripts/build/render/math.ts), so a page
+ * paints finished formulas; a malformed one renders as KaTeX's inline error,
+ * which the katex-check gate fails the build on. The browser still runs
+ * auto-render for math in content that did not come through the build (a
+ * popover's injected summary), with the same settings.
  *
- * Two consumers therefore need byte-identical settings, or the build would
- * bless math the browser rejects (and vice versa):
+ * Three consumers therefore need byte-identical settings, or the gate would
+ * bless math the renderer rejects (and vice versa):
  *
- *   - theme/dev/javascript-source/forester.ts  — the real render, at page load
+ *   - scripts/build/render/math.ts             — the real render, at build time
+ *   - theme/dev/javascript-source/forester.ts  — auto-render, for injected content
  *   - scripts/build/stages/katex-check.ts      — the build-time gate
  *
  * This module has no imports precisely so both can use it: one is bundled for

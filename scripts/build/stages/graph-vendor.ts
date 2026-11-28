@@ -38,6 +38,8 @@ interface Manifest {
 
 export const graphVendor: Stage<"graph-vendor"> = {
   name: "graph-vendor",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: [],
   // Lock file is committed to the notes repo. Changes to it (i.e. fetching a
   // newer artifact) show up in `git diff` — drift made visible.

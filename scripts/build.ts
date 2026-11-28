@@ -9,12 +9,15 @@
  *   tsx scripts/build.ts --with-manual  # also run manual-only stages (math-layout)
  *   tsx scripts/build.ts --graph        # emit graphviz dot
  *   tsx scripts/build.ts --verbose      # stream subprocess stdout
+ *   tsx scripts/build.ts --events-fd 3  # also write each BuildEvent as a JSON line to fd 3
+ *                                       # (the dev server's live build view reads it)
  */
+import { writeSync } from "node:fs";
 import * as path from "node:path";
 import { match, P } from "ts-pattern";
 import { printDryRun, printGraph, runRegistry } from "./build/executor";
 import { stages } from "./build/registry";
-import { ALL_STAGE_NAMES, type RunOptions, type StageName } from "./build/types";
+import { ALL_STAGE_NAMES, type BuildEvent, type RunOptions, type StageName } from "./build/types";
 import { watch } from "./build/watch";
 
 type Cli = Readonly<{
@@ -22,6 +25,8 @@ type Cli = Readonly<{
   only: readonly StageName[] | null;
   skipManual: boolean;
   verbose: boolean;
+  /** A file descriptor to write BuildEvents to, one JSON object per line. */
+  eventsFd: number | null;
 }>;
 
 const STAGE_NAMES_SET = new Set<string>(ALL_STAGE_NAMES);
@@ -44,6 +49,7 @@ const parseArgv = (argv: readonly string[]): Cli => {
   // pay for them. `--only <stage>` still names one explicitly.
   let skipManual = true;
   let verbose = false;
+  let eventsFd: number | null = null;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === undefined) continue;
@@ -74,6 +80,13 @@ const parseArgv = (argv: readonly string[]): Cli => {
     verbose = true;
     break;
     }
+    case "--events-fd": {
+      const fd = Number(argv[i + 1]);
+      if (!Number.isInteger(fd) || fd < 3) throw new Error("--events-fd needs a file descriptor of 3 or more");
+      eventsFd = fd;
+      i += 1;
+      break;
+    }
     case "--only": {
       const next = argv[i + 1];
       if (next === undefined) throw new Error("--only requires a comma-separated argument");
@@ -90,16 +103,24 @@ const parseArgv = (argv: readonly string[]): Cli => {
     }
     }
   }
-  return { mode, only, skipManual, verbose };
+  return { mode, only, skipManual, verbose, eventsFd };
 };
 
 const main = async (): Promise<number> => {
   const root = path.resolve(__dirname, "..");
   const cli = parseArgv(process.argv.slice(2));
+  const { eventsFd } = cli;
+  const writeEvent = eventsFd === null
+    ? null
+    : (event: BuildEvent): void => {
+      // A reader that went away must not fail the build it was only watching.
+      try { writeSync(eventsFd, `${JSON.stringify(event)}\n`); } catch { /* reader gone */ }
+    };
   const baseOpts: RunOptions = {
     verbose: cli.verbose,
     skipManual: cli.skipManual,
     ...(cli.only === null ? {} : { only: cli.only }),
+    ...(writeEvent === null ? {} : { onEvent: writeEvent }),
   };
 
   return match(cli.mode)

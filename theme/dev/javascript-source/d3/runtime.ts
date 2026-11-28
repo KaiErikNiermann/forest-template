@@ -96,11 +96,12 @@ const PARAM_SKIP = new Set(["data-d3-inline", "data-d3-params", "data-d3-error"]
 const parseParamString = (raw: string): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const entry of raw.split(/[;,\n]+/)) {
-    const match = entry.trim().match(/^([\w-]+)\s*[:=]\s*(.*)$/);
-    if (match) {
-      const [, key, value] = match;
-      out[key] = value.trim(); // both groups are required, so always present when `match` succeeds
-    }
+    const match = /^([\w-]+)\s*[:=]\s*(.*)$/.exec(entry.trim());
+    // Both groups are required, so both are set whenever the entry matches; the
+    // defaults only satisfy configs that check index access (figures/) and those
+    // that do not (theme/dev) alike.
+    const [, key = "", value = ""] = match ?? [];
+    if (key !== "") out[key] = value.trim();
   }
   return out;
 };
@@ -214,23 +215,26 @@ export const addOverlayButton = (
 /** Teardown returned by the previous render of a given figure element. */
 const teardowns = new WeakMap<HTMLElement, () => void>();
 
+/** Run (and forget) the teardown the previous render of `el` returned, if any. */
+const runTeardown = (el: HTMLElement): void => {
+  const teardown = teardowns.get(el);
+  if (!teardown) return;
+  teardowns.delete(el);
+  try {
+    teardown();
+  } catch (error) {
+    console.error("[d3] figure teardown error", error);
+  }
+};
+
 /** Render `render` into `el`, preserving the source <script> and <figcaption>.
  *  Any teardown from the prior render is invoked first so animated figures
  *  (force sims, transitions) don't leak across re-renders. */
 const runRender = (render: FigureRender, el: HTMLElement, theme: FigureTheme): void => {
-  const teardown = teardowns.get(el);
-  if (teardown) {
-    try {
-      teardown();
-    } catch (error) {
-      console.error("[d3] figure teardown error", error);
-    }
-    teardowns.delete(el);
-  }
-  for (const child of el.children) {
-    if (child.tagName === "SCRIPT" || child.tagName === "FIGCAPTION") continue;
-    child.remove();
-  }
+  runTeardown(el);
+  // A snapshot: removing from the live collection while walking it skips every other child.
+  const stale = [...el.children].filter((child) => child.tagName !== "SCRIPT" && child.tagName !== "FIGCAPTION");
+  for (const child of stale) child.remove();
   delete el.dataset.d3Error;
   const width = el.clientWidth || 640;
   try {
@@ -292,17 +296,55 @@ const mountInline = (el: HTMLElement, theme: FigureTheme): void => {
   runRender(render, el, theme);
 };
 
+const FIGURE_SELECTOR = "[data-d3], [data-d3-inline]";
+
+/** Figures that have been rendered at least once; a later mount of new content skips them. */
+const mounted = new WeakSet<HTMLElement>();
+
+const figuresIn = (root: Element): HTMLElement[] => {
+  const found = [...root.querySelectorAll<HTMLElement>(FIGURE_SELECTOR)];
+  return root instanceof HTMLElement && root.matches(FIGURE_SELECTOR) ? [root, ...found] : found;
+};
+
+/** What the page's content code can call on a figure bundle that is already loaded. */
+export interface FigureHost {
+  /** Render the figures under `root` that have not been rendered yet. */
+  readonly mountWithin: (root: Element) => void;
+  /** Stop the figures under `root` (their teardowns run); the caller removes them. */
+  readonly unmountWithin: (root: Element) => void;
+}
+
+declare global {
+  interface Window {
+    __foresterD3?: FigureHost;
+  }
+}
+
 /**
  * Wire a figure registry to the page. Called by the generated bundle entry.
  * Idempotent across theme toggles and resizes — re-renders all figures.
  */
 export const bootstrap = (registry: FigureRegistry): void => {
-  const mountAll = (): void => {
+  const mountElements = (figures: readonly HTMLElement[]): void => {
     const theme = readTheme();
-    for (const el of document
-      .querySelectorAll<HTMLElement>("[data-d3]:not([data-d3-inline])")) mountSidecar(registry, el, theme);
-    for (const el of document
-      .querySelectorAll<HTMLElement>("[data-d3-inline]")) mountInline(el, theme);
+    for (const el of figures) {
+      mounted.add(el);
+      if (el.dataset.d3Inline === undefined) mountSidecar(registry, el, theme);
+      else mountInline(el, theme);
+    }
+  };
+  const mountAll = (): void => { mountElements(figuresIn(document.documentElement)); };
+
+  window.__foresterD3 = {
+    mountWithin: (root) => {
+      mountElements(figuresIn(root).filter((el) => !mounted.has(el)));
+    },
+    unmountWithin: (root) => {
+      for (const el of figuresIn(root)) {
+        runTeardown(el);
+        mounted.delete(el);
+      }
+    },
   };
 
   const run = (): void => {

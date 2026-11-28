@@ -54,6 +54,7 @@
 
 /* Shared components, below the features that specialise them. */
 @import url("./components/popover.css") layer(components);
+@import url("./components/frost.css") layer(components);
 
 /* Content features, in the order they were written. */
 @import url("./features/footnotes.css") layer(features);
@@ -72,9 +73,10 @@
 
 /* Page chrome. */
 @import url("./chrome/page-controls.css") layer(chrome);
-@import url("./chrome/toc-drawer.css") layer(chrome);
+@import url("./chrome/toc-float.css") layer(chrome);
 @import url("./chrome/theme-toggle.css") layer(chrome);
 @import url("./chrome/command-palette.css") layer(chrome);
+@import url("./chrome/embed.css") layer(chrome);
 
 /* Tables and the long tail. */
 @import url("./features/tables.css") layer(features);

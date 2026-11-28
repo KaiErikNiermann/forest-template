@@ -82,7 +82,16 @@ const cloneCardBody = (card: HTMLElement): HTMLElement => {
   return clone;
 };
 
+/** Undoes the running `initMarginComments`, if any (set by it, run by the next call or a content swap). */
+let teardown: (() => void) | null = null;
+
+export const teardownMarginComments = (): void => {
+  teardown?.();
+  teardown = null;
+};
+
 export const initMarginComments = (): void => {
+  teardownMarginComments();
   const article = document.querySelector<HTMLElement>("article");
   if (!article) return;
   // Only the page's OWN comments belong in the rail. Transcluded sibling/related
@@ -101,6 +110,14 @@ export const initMarginComments = (): void => {
     if (card && id) pairs.push({ anchor, card, id });
   }
   if (pairs.length === 0) return;
+
+  // Everything bound below goes through `signal`, so a teardown removes it all,
+  // including the listeners on elements that outlive this page (the toggle).
+  const abort = new AbortController();
+  const { signal } = abort;
+  // A comment node marks where each card came from, so it can be put back.
+  const placeholders: [HTMLElement, Comment][] = [];
+  const priorPosition = article.style.position;
 
   document.documentElement.classList.add("has-margin-comments");
   article.style.position = "relative";
@@ -164,7 +181,12 @@ export const initMarginComments = (): void => {
     const down = makeAccent("down");
     const clip = div("comment-clip");
     const stack = div("comment-stack");
-    for (const p of gp) stack.append(p.card); // cards live in the stack now
+    for (const p of gp) { // cards live in the stack now
+      const marker = document.createComment("comment-card");
+      p.card.replaceWith(marker);
+      placeholders.push([p.card, marker]);
+      stack.append(p.card);
+    }
     clip.append(stack);
     groupEl.append(up, clip, down);
     layer.append(groupEl);
@@ -172,9 +194,9 @@ export const initMarginComments = (): void => {
       pairs: gp, group: groupEl, stack, up, down,
       offset: 0, heights: [], bandHeight: 0, visEnd: gp.length, accum: 0,
     };
-    up.addEventListener("click", () => step(g, -1));
-    down.addEventListener("click", () => step(g, 1));
-    groupEl.addEventListener("wheel", (e) => onWheel(e, g), { passive: false });
+    up.addEventListener("click", () => step(g, -1), { signal });
+    down.addEventListener("click", () => step(g, 1), { signal });
+    groupEl.addEventListener("wheel", (e) => onWheel(e, g), { passive: false, signal });
     return g;
   });
 
@@ -345,10 +367,10 @@ export const initMarginComments = (): void => {
         inlineReveal();
       }
     };
-    p.anchor.addEventListener("click", onActivate);
+    p.anchor.addEventListener("click", onActivate, { signal });
     p.anchor.addEventListener("keydown", (e: KeyboardEvent) => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onActivate(); }
-    });
+    }, { signal });
   }
 
   // ---- reciprocal hover (visible cards only — no overlay) -----------------
@@ -365,18 +387,18 @@ export const initMarginComments = (): void => {
       clearTimeout(leaveTimer);
       leaveTimer = setTimeout(() => setActive(p, false), 90);
     };
-    p.anchor.addEventListener("mouseenter", enter);
-    p.anchor.addEventListener("mouseleave", leave);
-    p.anchor.addEventListener("focusin", enter);
-    p.anchor.addEventListener("focusout", leave);
-    p.card.addEventListener("mouseenter", enter);
-    p.card.addEventListener("mouseleave", leave);
+    p.anchor.addEventListener("mouseenter", enter, { signal });
+    p.anchor.addEventListener("mouseleave", leave, { signal });
+    p.anchor.addEventListener("focusin", enter, { signal });
+    p.anchor.addEventListener("focusout", leave, { signal });
+    p.card.addEventListener("mouseenter", enter, { signal });
+    p.card.addEventListener("mouseleave", leave, { signal });
     p.card.querySelector<HTMLAnchorElement>(".comment-backref")?.addEventListener("click", (e) => {
       e.preventDefault();
       p.anchor.scrollIntoView({ block: "center", behavior: "smooth" });
       p.anchor.classList.add("comment-anchor--flash");
       setTimeout(() => p.anchor.classList.remove("comment-anchor--flash"), 1200);
-    });
+    }, { signal });
   }
 
   const mq = window.matchMedia(RAIL_MQ);
@@ -387,7 +409,10 @@ export const initMarginComments = (): void => {
   try { hidden = localStorage.getItem(HIDE_KEY) === "true"; } catch { /* storage may be unavailable */ }
   const inMargin = (): boolean => mq.matches && !hidden;
 
-  const layout = (): void => { if (inMargin()) layoutMargin(); else layoutMobile(); };
+  const layout = (): void => {
+    if (signal.aborted) return;
+    if (inMargin()) layoutMargin(); else layoutMobile();
+  };
 
   // Hide-comments toggle (the eye button next to the theme switch).
   const toggleBtn = document.getElementById("comments-toggle");
@@ -405,12 +430,26 @@ export const initMarginComments = (): void => {
       try { localStorage.setItem(HIDE_KEY, hidden ? "true" : "false"); } catch { /* ignore */ }
       syncBtn();
       layout();
-    });
+    }, { signal });
   }
 
   layout();
-  mq.addEventListener("change", layout);
-  window.addEventListener("resize", debounce(layout, 120));
-  new ResizeObserver(debounce(layout, 120)).observe(article);
-  document.getElementById("theme-toggle")?.addEventListener("click", () => requestAnimationFrame(layout));
+  mq.addEventListener("change", layout, { signal });
+  window.addEventListener("resize", debounce(layout, 120), { signal });
+  const observer = new ResizeObserver(debounce(layout, 120));
+  observer.observe(article);
+  document.getElementById("theme-toggle")?.addEventListener("click", () => requestAnimationFrame(layout), { signal });
+
+  teardown = (): void => {
+    abort.abort();
+    observer.disconnect();
+    for (const reveal of article.querySelectorAll(".comment-reveal")) reveal.remove();
+    for (const { anchor } of pairs) anchor.removeAttribute("aria-expanded");
+    for (const [card, marker] of placeholders) marker.replaceWith(card);
+    svg.remove();
+    layer.remove();
+    article.classList.remove("comments-mobile");
+    article.style.position = priorPosition;
+    document.documentElement.classList.remove("has-margin-comments");
+  };
 };

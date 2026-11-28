@@ -38,10 +38,17 @@ const qname = (name: string): { prefix: string; local: string } => {
   return i === -1 ? { prefix: "", local: name } : { prefix: name.slice(0, i), local: name.slice(i + 1) };
 };
 
+/**
+ * Forester's `fr:src` (the byte range of the author's source that produced an
+ * element) reaches the page as `data-src`, the one spelling HTML allows.
+ */
+const SOURCE_SPAN_ATTR = "fr:src";
+
 const attrs = (el: XElement): Record<string, string> => {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(el.attributes)) {
-    if (v != null && !k.startsWith("xmlns")) out[k] = v;
+    if (v == null || k.startsWith("xmlns")) continue;
+    out[k === SOURCE_SPAN_ATTR ? "data-src" : k] = v;
   }
   return out;
 };
@@ -84,6 +91,7 @@ const parseContentElement = (el: XElement): Content => {
       type: "tex",
       display: el.attributes["display"] === "block" ? "block" : "inline",
       value: childText(el),
+      src: el.attributes[SOURCE_SPAN_ATTR] ?? undefined,
     }))
     .with("link", (): Content => ({
       type: "link",
@@ -91,6 +99,7 @@ const parseContentElement = (el: XElement): Content => {
       title: el.attributes["title"] ?? undefined,
       displayUri: el.attributes["display-uri"] ?? undefined,
       linkType: el.attributes["type"] ?? undefined,
+      src: el.attributes[SOURCE_SPAN_ATTR] ?? undefined,
       children: parseContentNodes(el.children),
     }))
     .with("ref", (): Content => ({
@@ -141,6 +150,7 @@ const parseResource = (el: XElement): Content => {
     type: "resource",
     isLatex: sources.length > 0,
     latexBody: body ? childText(body) : undefined,
+    src: el.attributes[SOURCE_SPAN_ATTR] ?? undefined,
     content: content ? parseContentNodes(content.children) : [],
   };
 };

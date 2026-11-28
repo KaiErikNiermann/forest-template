@@ -1,0 +1,110 @@
+%% infrules.sty
+%% The environment \infrule sets its rules in (trees/base-macros.tree): mathpar,
+%% optionally framed, captioned and tagged with the judgment form, after
+%% tcs-rules.sty's rulebox in the theoretical-cs-tex template. A body that starts
+%% with \rulefig{<keys>} gets them; any other body is set as bare mathpar.
+%%
+%%   \begin{infrules}
+%%     \rulefig{caption={Typing rules}, form={\Gamma \vdash e : \tau}}
+%%     \inferrule*[right=T-Var]{x : \tau \in \Gamma}{\Gamma \vdash x : \tau}
+%%   \end{infrules}
+%%
+%% Keys: frame (true, the default once \rulefig is there; false sets the caption
+%% and form box without the border), caption (text), at (left, center, right:
+%% where the caption sits), form (math, boxed in a top corner), form-at (left,
+%% right). The rule editor (scripts/dev/source-edit/infrule.ts) writes and reads
+%% these through scripts/build/prose/mathpar.ts.
+%%
+%% erct-latex-preamble.tree carries a verbatim copy of the part between the
+%% markers (forester compiles figures in a temp directory, so this file is not on
+%% TeX's search path); `just infrules-check` diffs the two.
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{infrules}[2026/11/27 v0.1 framed groups of inference rules]
+\RequirePackage{mathpartir}
+% >>> infrules
+\ExplSyntaxOn
+\bool_new:N \l__infrules_frame_bool
+\tl_new:N \l__infrules_caption_tl
+\tl_new:N \l__infrules_at_tl
+\tl_new:N \l__infrules_form_tl
+\tl_new:N \l__infrules_form_at_tl
+\keys_define:nn { infrules }
+  {
+    frame .bool_set:N = \l__infrules_frame_bool ,
+    frame .default:n = true ,
+    frame .initial:n = true ,
+    caption .tl_set:N = \l__infrules_caption_tl ,
+    at .choices:nn = { left , center , right }
+      { \tl_set_eq:NN \l__infrules_at_tl \l_keys_choice_tl } ,
+    at .initial:n = center ,
+    form .tl_set:N = \l__infrules_form_tl ,
+    form-at .choices:nn = { left , right }
+      { \tl_set_eq:NN \l__infrules_form_at_tl \l_keys_choice_tl } ,
+    form-at .initial:n = right ,
+  }
+\NewDocumentCommand \rulefig { m } { \keys_set:nn { infrules } {#1} }
+\cs_new_protected:Npn \__infrules_inner:n #1
+  {
+    \tl_if_blank:VF \l__infrules_form_tl
+      {
+        \noindent
+        \str_if_eq:VnT \l__infrules_form_at_tl { right } { \hfill }
+        \fbox { $ \; \l__infrules_form_tl \; $ }
+        \par \nointerlineskip \smallskip
+      }
+    \begin{mathpar} #1 \end{mathpar}
+    \tl_if_blank:VF \l__infrules_caption_tl
+      {
+        \par \smallskip
+        \bool_if:NT \l__infrules_frame_bool { \hrule height 0.4pt \relax \smallskip }
+        {
+          \str_case:Vn \l__infrules_at_tl
+            { { left } { \raggedright } { center } { \centering } { right } { \raggedleft } }
+          \footnotesize \scshape \l__infrules_caption_tl \par
+        }
+      }
+  }
+% The frame: a 0.5pt box the width of the line, 2mm in from its sides,
+% 2.5mm from the top and 1.5mm from the bottom (tcs-rules.sty's rulebox,
+% without tcolorbox, which would load pgf into every rule figure).
+\cs_new_protected:Npn \__infrules_typeset:n #1
+  {
+    \bool_if:NTF \l__infrules_frame_bool
+      {
+        \par \noindent
+        \group_begin:
+        \dim_set:Nn \fboxrule { 0.5pt }
+        \dim_set:Nn \fboxsep { 0pt }
+        \fbox
+          {
+            \hspace* { 2mm }
+            \begin{minipage} { \dim_eval:n { \linewidth - 4mm - 1pt } }
+              \dim_set:Nn \fboxsep { 3pt }
+              \vspace* { 2.5mm }
+              \__infrules_inner:n {#1}
+              \vspace* { 1.5mm }
+            \end{minipage}
+            \hspace* { 2mm }
+          }
+        \group_end:
+        \par
+      }
+      { \__infrules_inner:n {#1} }
+  }
+\cs_new_protected:Npn \__infrules_split:w \rulefig #1 #2 \q_stop
+  { \keys_set:nn { infrules } {#1} \__infrules_typeset:n {#2} }
+% Without \rulefig the rules are set as before: bare mathpar, no frame.
+\NewDocumentEnvironment { infrules } { +b }
+  {
+    \group_begin:
+    \tl_set:Nn \l_tmpa_tl {#1}
+    \tl_trim_spaces:N \l_tmpa_tl
+    \exp_args:NV \tl_if_head_eq_meaning:nNTF \l_tmpa_tl \rulefig
+      { \exp_last_unbraced:NV \__infrules_split:w \l_tmpa_tl \q_stop }
+      { \begin{mathpar} #1 \end{mathpar} }
+    \group_end:
+  }
+  { }
+\ExplSyntaxOff
+% <<< infrules
+\endinput

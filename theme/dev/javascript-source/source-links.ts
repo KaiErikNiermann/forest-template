@@ -88,7 +88,12 @@ const openViaDevServer = async (address: string): Promise<boolean> => {
  * fetch is unaffected. The href stays on the element regardless: it is what
  * copy-link yields, and following it is still the fallback if the request fails.
  */
+/** Anchors whose click handler is bound; a second pass over the same page must not bind another. */
+const wired = new WeakSet<HTMLAnchorElement>();
+
 const wireClick = (anchor: HTMLAnchorElement, address: string, viaDevServer: boolean): void => {
+  if (wired.has(anchor)) return;
+  wired.add(anchor);
   anchor.addEventListener("click", (event) => {
     event.stopPropagation();
     if (!viaDevServer) return;
@@ -103,8 +108,8 @@ const wireClick = (anchor: HTMLAnchorElement, address: string, viaDevServer: boo
  * Give every source button on the page an href. No-ops without issuing a
  * request when the page has none (e.g. a forest of anonymous subtrees).
  */
-export const initSourceLinks = async (baseUrl: string): Promise<void> => {
-  const buttons = [...document.querySelectorAll<HTMLAnchorElement>(SELECTOR)];
+export const initSourceLinks = async (baseUrl: string, root: Element = document.body): Promise<void> => {
+  const buttons = [...root.querySelectorAll<HTMLAnchorElement>(SELECTOR)];
   if (buttons.length === 0) return;
 
   let map: SourceMap;

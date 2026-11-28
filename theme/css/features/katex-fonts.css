@@ -16,17 +16,12 @@
   font-family: 'Euler Math', serif;
 }
 
+/* \texttt: the math typewriter token (tokens/type.css), Inconsolata by default
+   and now bundled; before, the quoted "monospace" named no font and Inconsolata
+   was missing, so \texttt fell back to Euler at 0.75em. */
 .katex .texttt {
-  /* BUG, left as found: "monospace" is quoted, so it names a font family called
-     "monospace" rather than the generic keyword. Inconsolata is not bundled, so
-     this stack resolves to nothing and the text falls back to the inherited
-     font. Unquoting it is the fix and would change what \texttt renders in. */
-  /* eslint-disable css/font-family-fallbacks -- the bug above; the directive has
-     to span the stylelint comment, which is what -next-line would land on. */
-  /* stylelint-disable-next-line font-family-no-missing-generic-family-keyword */
-  font-family: "Inconsolata", "monospace";
-  /* eslint-enable css/font-family-fallbacks */
-  font-size: 0.75em;
+  font-family: var(--math-mono-font);
+  font-size: calc(var(--math-mono-scale) * 1em);
 }
 
 /*

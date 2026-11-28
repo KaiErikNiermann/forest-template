@@ -20,6 +20,8 @@ import { serializeStyle, stableHash, texFigureStyleId, type Align } from "./styl
 import { validateFlags, type FlagField } from "./sig";
 import { contextualNumber, NBSP, taxonWithNumber } from "./numbering";
 import { renderSection } from "./render";
+import { renderTex } from "./math";
+import { normalizeCodeWhitespace } from "../../../theme/dev/javascript-source/code-whitespace";
 
 interface LinkCtx { readonly href: string; readonly title: string; }
 
@@ -71,7 +73,14 @@ const renderNode = (node: Content, ctx: RenderContext, link?: LinkCtx): ElementC
       return [link ? anchor(link, node.value) : text(node.value)];
     }
     case "tex": {
-      return [text(node.display === "block" ? String.raw`\[${node.value}\]` : String.raw`\(${node.value}\)`)];
+      // Rendered here, not in the browser (math.ts): the page paints finished math.
+      const tex = renderTex(node.value, node.display === "block");
+      // The wrapper carries the formula's source span to the page for the dev
+      // math editor. It is a plain inline span, as is the one auto-render puts
+      // round each formula anyway, so it changes no layout.
+      return node.src === undefined
+        ? tex
+        : [h("span", { class: "tex-src", "data-src": node.src, "data-display": node.display }, tex)];
     }
     case "html": {
       return [renderHtml(node, ctx, link)];
@@ -313,7 +322,9 @@ const sizeTexFigure = (kids: readonly ElementContent[], pct: number): ElementCon
 const renderTexFigure = (n: Html, res: Resource, ctx: RenderContext): Element => {
   const id = texFigureStyleId(res.latexBody ?? "");
   const width = ctx.index.styleFor(ctx.currentTree, id)?.width;
-  const kids = renderContent(n.children, ctx);
+  // The figure carries the call's span; the drawing inside it, made by the same
+  // call, must not repeat it, or the deepest element with a span is the drawing.
+  const kids = renderContent(n.children.map((c) => c.type === "resource" ? { ...c, src: undefined } : c), ctx);
   const dataStyle = serializeStyle({ width });
   return h("figure", {
     ...n.attrs,
@@ -334,6 +345,31 @@ const rowsOf = (table: Html): Html[] =>
   htmlChildren(table).flatMap((c) =>
     c.tag === "tr" ? [c] : ((c.tag === "thead" || c.tag === "tbody") ? htmlChildren(c).filter((x) => x.tag === "tr") : []),
   );
+
+/**
+ * Characters of plain text that fit on one line in the 12rem minimum the theme
+ * gives a wrapping cell (theme/css/features/tables.css). A shorter cell never
+ * wraps, so it needs no minimum and keeps its natural width.
+ */
+const WRAP_CHARS = 24;
+
+/**
+ * Mark the data cells whose text is long enough to wrap with `data-wrap="text"`.
+ * Only those get a minimum width, so a table too wide for the column cannot
+ * squeeze them to a word per line, while short cells (a tick, a number, a name)
+ * stay as narrow as their content. Giving every cell the minimum made a nine-
+ * column matrix of ticks 2,000px wide.
+ */
+const markWrappingCells = (n: Html): Html => ({
+  ...n,
+  children: n.children.map((c) => {
+    if (c.type !== "html") return c;
+    if (c.tag === "td" && deepText(c.children).trim().length > WRAP_CHARS) {
+      return { ...c, attrs: { ...c.attrs, "data-wrap": "text" } };
+    }
+    return ["thead", "tbody", "tfoot", "tr"].includes(c.tag) ? markWrappingCells(c) : c;
+  }),
+});
 
 const renderStyledTable = (n: Html, ctx: RenderContext): Element => {
   const rows = rowsOf(n);
@@ -362,7 +398,22 @@ const renderStyledTable = (n: Html, ctx: RenderContext): Element => {
     ...styleOwner(ctx),
     ...(dataStyle ? { "data-style": dataStyle } : {}),
     ...style(styleAttr || undefined),
-  }, [...colgroup, ...renderContent(n.children, ctx)]);
+  }, [...colgroup, ...renderContent(markWrappingCells(n).children, ctx)]);
+};
+
+/**
+ * A `<pre>`'s `<code>` child with its body normalised.
+ *
+ * Forester keeps the whitespace around a macro body verbatim, so
+ * `\codeblock{lean}{\n  x\n}` arrives as `\n  x\n`. The HTML parser drops a
+ * newline right after `<pre>` but not one after `<code>`, so left alone the
+ * block painted a blank first line and an indent until a client script
+ * stripped them and the page jumped. The function is shared with the unit
+ * tests in theme/dev/javascript-source.
+ */
+const normalizeCodeChild = (c: Content): Content => {
+  if (c.type !== "html" || c.tag !== "code" || !c.children.every((k) => k.type === "text")) return c;
+  return { ...c, children: [{ type: "text", value: normalizeCodeWhitespace(nodeText(c)) }] };
 };
 
 const renderHtml = (n: Html, ctx: RenderContext, link?: LinkCtx): Element => {
@@ -379,9 +430,11 @@ const renderHtml = (n: Html, ctx: RenderContext, link?: LinkCtx): Element => {
   // html:pre drops inter-tag whitespace when it only wraps elements, but keeps
   // its text (including CDATA, which the parser folds into text) as soon as any
   // of it is non-blank: a Markdown code block is `<html:pre><![CDATA[...]]>`.
+  // A `<code>` in it gets the body's edge lines and common indent removed here,
+  // so the first paint already has the final text.
   const hasCodeText = n.children.some((c) => c.type === "text" && c.value.trim() !== "");
   const kids = n.ns === "html" && n.tag === "pre" && !hasCodeText
-    ? n.children.filter((c) => c.type !== "text")
+    ? n.children.filter((c) => c.type !== "text").map(normalizeCodeChild)
     : n.children;
   return h(n.tag, n.attrs, renderContent(kids, ctx, link));
 };
@@ -411,7 +464,7 @@ const renderLink = (n: Link, ctx: RenderContext): Element => {
     href: n.href ?? "",
     title: n.displayUri ? `${n.title ?? ""} [${n.displayUri}]` : (n.title ?? ""),
   };
-  return h("span", { class: `link ${n.linkType ?? ""}`.trimEnd() }, renderContent(n.children, ctx, link));
+  return h("span", { class: `link ${n.linkType ?? ""}`.trimEnd(), "data-src": n.src }, renderContent(n.children, ctx, link));
 };
 
 const renderRef = (n: Ref, ctx: RenderContext): Element => {
@@ -474,6 +527,8 @@ const renderResource = (n: Resource, ctx: RenderContext): ElementContent[] => {
       ? { ...c, attrs: { ...c.attrs, class: [...(c.attrs["class"]?.split(/\s+/).filter(Boolean) ?? []), "tex-diagram"].join(" ") } }
       : c,
   );
-  return renderContent(tagged, ctx);
+  // A drawing of its own (\infrule, \texmath, a bare \tex): a block with the
+  // call's span, so the page can move it. A span, so it is valid inside a <p>.
+  return n.src === undefined ? renderContent(tagged, ctx) : [h("span", { class: "tex-block", "data-src": n.src }, renderContent(tagged, ctx))];
 };
 

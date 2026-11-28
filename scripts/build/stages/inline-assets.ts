@@ -2,10 +2,13 @@ import * as path from "node:path";
 import * as cheerio from "cheerio";
 import type { Stage } from "../types";
 import { incrementalMap } from "../incremental";
+import { normalizeCodeWhitespace } from "../../../theme/dev/javascript-source/code-whitespace";
 
 const IN_DIR = "build/stage/inline-verso";
 const OUT_DIR = "build/stage/inline-assets";
 const MAX_TEXT_BYTES = 256 * 1024;
+/** A page that may have an embed to fill: an element whose class includes embed-pending (wider than the selector, never narrower). */
+const PENDING = /class="[^"]*\bembed-pending\b/;
 
 /**
  * inline-assets preprocessor: fills the text embeds the renderer left as
@@ -60,7 +63,10 @@ export const inlineAssets: Stage<"inline-assets"> = {
       outRoot,
       fingerprint: "",
       render: async (content) => {
-        const $ = cheerio.load(content.toString("utf-8"));
+        const text = content.toString("utf-8");
+        // Most pages embed nothing: passed on as they are (see inline-verso.ts).
+        if (!PENDING.test(text)) return text;
+        const $ = cheerio.load(text);
         const placeholders = $("figure.embed-pending").toArray();
 
         for (const el of placeholders) {
@@ -83,7 +89,9 @@ export const inlineAssets: Stage<"inline-assets"> = {
             const lang = ph.attr("data-embed-lang") ?? "plaintext";
             ph.prepend(
               $("<pre>").addClass(`code-block language-${lang}`).append(
-                $("<code>").addClass(`language-${lang}`).text(assetText),
+                // Same normalisation the renderer gives an authored code block, so
+                // the page's first paint is its final text (a file ends in "\n").
+                $("<code>").addClass(`language-${lang}`).text(normalizeCodeWhitespace(assetText)),
               ),
             );
           } else {

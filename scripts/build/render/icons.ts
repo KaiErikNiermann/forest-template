@@ -41,12 +41,6 @@ export const SUN_ICON = lucide(
   "lucide-sun",
 );
 export const MOON_ICON = lucide(18, '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>', "lucide-moon");
-export const LIST_ICON = lucide(
-  18,
-  '<line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/>' +
-    '<line x1="3" x2="3.01" y1="6" y2="6"/><line x1="3" x2="3.01" y1="12" y2="12"/><line x1="3" x2="3.01" y1="18" y2="18"/>',
-  "lucide-list",
-);
 export const CLOSE_ICON = lucide(18, '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', "lucide-x");
 export const SHARE_ICON = lucide(
   14,

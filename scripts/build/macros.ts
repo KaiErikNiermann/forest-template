@@ -85,6 +85,15 @@ export function unwrap(body: string): string {
   return trimmed;
 }
 
+/**
+ * A body with forester's named parameters (`\arg1`, `\x`) replaced by TeX's
+ * positional ones (`#1`, `#2`), in declaration order — the form LaTeX's
+ * `\providecommand` and MathLive's macro table both take.
+ */
+export function positionalBody(def: MacroDef, body: string): string {
+  return def.args.reduce((acc, arg, i) => acc.replaceAll(`\\${arg}`, `#${i + 1}`), body);
+}
+
 /** The notation address a macro is annotated with, if any: `\notation{<addr>}{…}` → `<addr>`. */
 export function notationAddr(body: string): string | null {
   const m = /^\\notation\{([^{}]+)\}/.exec(body.trim());

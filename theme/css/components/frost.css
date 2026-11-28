@@ -1,0 +1,43 @@
+/*
+ * A frosted-glass surface: the panel's background mixed with transparency
+ * over a blurred, slightly saturated backdrop. Shared by the floating table of
+ * contents (chrome/toc-float.css) and the flow board's link palette
+ * (theme/flow/LinkPalette.svelte); the element brings its own border, radius,
+ * shadow and size.
+ *
+ * The surface lives on ::before, so the blur clips to the radius and the text
+ * stays sharp; isolation keeps z-index -1 inside the element. Content that
+ * scrolls should scroll in a child, so the surface never scrolls away.
+ */
+
+.frost-surface {
+  isolation: isolate;
+}
+
+.frost-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-under);
+  border-radius: inherit;
+  pointer-events: none;
+  background: var(--bg-color);
+}
+
+/* Frosted glass where the engine has backdrop-filter. The opt-outs below are
+   separate queries rather than a `no-preference` condition here: an engine that
+   does not know prefers-reduced-transparency (Firefox, Safari) would treat that
+   condition as false and never show the glass. */
+@supports (backdrop-filter: blur(1px)) {
+  .frost-surface::before {
+    background: color-mix(in srgb, var(--bg-color) var(--frost-mix), transparent);
+    backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-saturate));
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .frost-surface::before {
+    background: var(--bg-color);
+    backdrop-filter: none;
+  }
+}

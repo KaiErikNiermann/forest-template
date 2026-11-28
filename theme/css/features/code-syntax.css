@@ -30,6 +30,14 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* A drawing that is a block of its own (\infrule, \texmath …): the wrapper that
+   carries its source span. The image's margins collapse through it, so the
+   layout is the image's alone. Not when hidden: an author display beats the
+   browser's own [hidden] rule, and the rule editor hides the drawing it opens. */
+.tex-block:not([hidden]) {
+  display: block;
+}
+
 img.tex-diagram {
   display: block;
   margin: 1.5rem auto;
@@ -66,6 +74,15 @@ code.hljs {
 .hljs-quote {
   color: var(--muted-color);
   font-style: italic;
+}
+
+/* Markdown emphasis inside Lean doc comments (theme/dev/javascript-source/lean-highlight.ts). */
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 700;
 }
 
 .hljs-keyword,

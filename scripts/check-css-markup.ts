@@ -74,6 +74,8 @@ function main(): void {
     ["--config", RULES, "--metrics=off", "--no-git-ignore", "--quiet", ...TARGETS.map((t) => path.join(root, t))],
     {
       cwd: root,
+      // A hung scan must not hang the gate: fail it instead.
+      timeout: 10 * 60_000,
       stdio: "inherit",
       env: {
         ...process.env,

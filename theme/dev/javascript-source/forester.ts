@@ -1,8 +1,11 @@
 import "ninja-keys";
 import "katex";
-import { initMarginComments } from "./margin-comments";
-import { initTocPopout } from "./toc-popout";
-import { initFootnotes } from "./footnotes";
+import { initMarginComments, teardownMarginComments } from "./margin-comments";
+import { refreshTocFloat, setupTocFloat } from "./toc-float";
+import { matchByMarkup } from "./figure-carry";
+import { entryLabel, isTopTree, type ForestEntry } from "./forest-entry";
+import { refreshTocCurrent, setupTocCurrent } from "./toc-current";
+import { hydrateFootnotes, setupFootnotes } from "./footnotes";
 
 import autoRenderMath from "katex/contrib/auto-render";
 import hljs from "highlight.js/lib/core";
@@ -13,10 +16,9 @@ import python from "highlight.js/lib/languages/python";
 import bash from "highlight.js/lib/languages/bash";
 import json from "highlight.js/lib/languages/json";
 import xml from "highlight.js/lib/languages/xml";
-import lean from "../../../highlight/lean";
-import normalizeCodeNode from "./code-whitespace";
+import { highlightLean, LEAN_LANGUAGES } from "./lean-highlight";
 import { hidePopover, showPopover } from "./popover";
-import { initNotation } from "./notation";
+import { initNotation, resetNotationRegistry } from "./notation";
 import { initSourceLinks } from "./source-links";
 import {
   KATEX_MACROS,
@@ -28,14 +30,6 @@ import {
 
 type Theme = "light" | "dark";
 type LanguageRegistration = [string, LanguageFn];
-
-interface ForestEntry {
-  title: string | null;
-  uri: string;
-  taxon: string | null;
-  tags?: string[] | null;
-  route: string;
-}
 
 interface NinjaActionItem {
   id: string;
@@ -53,7 +47,6 @@ interface NinjaKeysElement extends HTMLElement {
 }
 
 const REGISTERED_LANGS: LanguageRegistration[] = [
-  ["lean", lean],
   ["javascript", javascript],
   ["js", javascript],
   ["typescript", typescript],
@@ -149,6 +142,8 @@ const detectLanguage = (codeEl: HTMLElement, preEl: HTMLElement): string | null 
 };
 
 const highlightSegment = (text: string, language: string | null): string => {
+  // Lean goes through the official TextMate grammar (lean-highlight.ts).
+  if (language && LEAN_LANGUAGES.has(language)) return highlightLean(text);
   if (language && hljs.getLanguage(language)) {
     try {
       return hljs.highlight(text, { language, ignoreIllegals: true }).value;
@@ -226,7 +221,7 @@ const renderLineNumbers = (highlightedHtml: string): string => {
 };
 
 const ensureModal = (): ModalRefs => {
-  if (modalRefs) return modalRefs;
+  if (modalRefs?.root.isConnected) return modalRefs;
 
   const root = document.createElement("div");
   root.className = "code-modal";
@@ -356,8 +351,6 @@ const processCodeBlock = (pre: HTMLPreElement): void => {
   if (!code) return;
   if (code.dataset.highlighted === "true") return;
 
-  normalizeCodeNode(code);
-
   const language = detectLanguage(code, pre);
   const source = code.textContent ?? "";
 
@@ -387,7 +380,10 @@ const processCodeBlock = (pre: HTMLPreElement): void => {
 
   // Plain path: behave like before.
   try {
-    if (language && hljs.getLanguage(language)) {
+    if (language && LEAN_LANGUAGES.has(language)) {
+      code.innerHTML = highlightLean(source);
+      code.classList.add("hljs");
+    } else if (language && hljs.getLanguage(language)) {
       hljs.highlightElement(code);
     }
     code.dataset.highlighted = "true";
@@ -397,14 +393,20 @@ const processCodeBlock = (pre: HTMLPreElement): void => {
   buildToolbar(pre, source, null, language);
 };
 
-const processAllCodeBlocks = (): void => {
-  for (const pre of document.querySelectorAll<HTMLPreElement>("pre.code-block")) processCodeBlock(pre);
+const processAllCodeBlocks = (root: Element): void => {
+  for (const pre of root.querySelectorAll<HTMLPreElement>("pre.code-block")) processCodeBlock(pre);
   // Fallback: any pre>code without .code-block (rare) still gets plain highlighting.
-  for (const block of document.querySelectorAll<HTMLElement>("pre:not(.code-block) code")) {
+  for (const block of root.querySelectorAll<HTMLElement>("pre:not(.code-block) code")) {
     if (block.dataset.highlighted === "true") continue;
-    normalizeCodeNode(block);
     try {
-      hljs.highlightElement(block);
+      const pre = block.parentElement;
+      const language = pre instanceof HTMLElement ? detectLanguage(block, pre) : null;
+      if (language && LEAN_LANGUAGES.has(language)) {
+        block.innerHTML = highlightLean(block.textContent ?? "");
+        block.classList.add("hljs");
+      } else {
+        hljs.highlightElement(block);
+      }
       block.dataset.highlighted = "true";
     } catch (error) {
       console.warn("Highlight error", error);
@@ -514,14 +516,16 @@ const numberCitations = (): void => {
  * injected after it: a \symdef description routinely contains #{…}, which would
  * otherwise sit in the popover as literal `\(G\)`.
  */
-const hydrateSymrefs = (renderMath: (el: HTMLElement) => void): void => {
-  const symrefs = document.querySelectorAll<HTMLElement>(".symref");
+const hydratedSymrefs = new WeakSet<HTMLElement>();
+
+const hydrateSymrefs = (root: Element, renderMath: (el: HTMLElement) => void): void => {
+  const symrefs = root.querySelectorAll<HTMLElement>(".symref");
   for (const symref of symrefs) {
     const slot = symref.querySelector<HTMLElement>(":scope > .symref-preview");
     const link = symref.querySelector<HTMLElement>("a[data-sym]");
     const id = link?.dataset.sym;
-    if (!link || !id || symref.dataset.hydrated === "true") continue;
-    symref.dataset.hydrated = "true";
+    if (!link || !id || hydratedSymrefs.has(symref)) continue;
+    hydratedSymrefs.add(symref);
 
     const def = document.getElementById(`sym-${id}`);
     const html = def ? def.innerHTML : `unresolved: ${id}`;
@@ -544,14 +548,29 @@ const hydrateSymrefs = (renderMath: (el: HTMLElement) => void): void => {
  * build stage). That bundle is heavy (d3 ≈ 90 KB gzip), so only fetch it on
  * pages that actually contain a figure. The bundle auto-mounts on import.
  */
-const initD3Figures = (): void => {
-  if (!document.querySelector("[data-d3], [data-d3-inline]")) {
-    return;
+const D3_FIGURES = "[data-d3], [data-d3-inline]";
+
+/**
+ * The figures as the build emitted them, recorded before the runtime renders
+ * into them: a content swap compares a live figure to the rebuilt page's copy
+ * by this markup, and the live element's own HTML no longer says what it was.
+ */
+const builtFigureMarkup = new WeakMap<HTMLElement, string>();
+
+const initD3Figures = (root: Element): void => {
+  const figures = root.querySelectorAll<HTMLElement>(D3_FIGURES);
+  if (figures.length === 0) return;
+  for (const figure of figures) {
+    if (!builtFigureMarkup.has(figure)) builtFigureMarkup.set(figure, figure.outerHTML);
   }
   // Built at runtime so esbuild treats it as an external dynamic import rather
-  // than trying to resolve/bundle it at build time.
+  // than trying to resolve/bundle it at build time. The bundle mounts every
+  // figure of the page the first time it loads; the import is cached after
+  // that, so later content is mounted through the host the bundle registered.
   const bundleUrl = `${getBaseUrl()}d3-assets/figures.js`;
-  import(bundleUrl).catch((error) => console.error("Failed to load d3 figures bundle", error));
+  import(bundleUrl)
+    .then(() => window.__foresterD3?.mountWithin(root))
+    .catch((error) => console.error("Failed to load d3 figures bundle", error));
 };
 
 /**
@@ -583,6 +602,13 @@ interface MathFailure {
 
 const mathFailures: MathFailure[] = [];
 
+/** Start a hydration pass from a clean slate: failures and the badge belong to one pass. */
+const resetMathFailures = (): void => {
+  mathFailures.length = 0;
+  delete (window as Window & { __katexFailures?: readonly MathFailure[] }).__katexFailures;
+  document.querySelector(".katex-failure-badge")?.remove();
+};
+
 const recordMathFailure = (message: string, error: unknown): void => {
   const tex = /Failed to parse `([\s\S]*)` with $/.exec(message)?.[1] ?? message;
   mathFailures.push({
@@ -597,6 +623,12 @@ const recordMathFailure = (message: string, error: unknown): void => {
  * and a floating box over the content would be worse than the bug it reports.
  */
 const reportMathFailures = (): void => {
+  // Formulas are rendered at build time (scripts/build/render/math.ts); one
+  // KaTeX could not parse is a .katex-error span holding its source, with the
+  // message as its title.
+  for (const el of document.querySelectorAll<HTMLElement>(".katex-error")) {
+    mathFailures.push({ tex: el.textContent ?? "", message: el.title });
+  }
   if (mathFailures.length === 0) return;
   const w = window as Window & { __katexFailures?: readonly MathFailure[] };
   w.__katexFailures = [...mathFailures];
@@ -632,31 +664,42 @@ const registerExtraLanguages = async (): Promise<void> => {
   }
 };
 
-window.addEventListener("load", () => {
-  // Highlight once the project's languages are registered; the rest of the page
-  // does not wait for them.
-  void registerExtraLanguages().then(processAllCodeBlocks);
-  hydrateSymrefs(renderMath);
-  initD3Figures();
-  initMarginComments();
-  initTocPopout();
-  initFootnotes();
-  renderMath(document.body);
+/** Resolves once the project's languages are registered; code blocks wait on it. */
+let languagesReady: Promise<void> = Promise.resolve();
 
-  // Documented symbols only exist once KaTeX has rendered — \notation's marker
-  // becomes a [data-notation] span in KaTeX's output, not in the source HTML.
-  void initNotation(getBaseUrl(), renderMath);
+const openAllDetailsAbove = (element: Element | null): void => {
+  let cursor: Element | null = element;
+  while (cursor) {
+    if (cursor instanceof HTMLDetailsElement) {
+      cursor.open = true;
+    }
+    cursor = cursor.parentElement;
+  }
+};
 
-  // Give each header's source button its href (editor on localhost, code host
-  // otherwise). Independent of KaTeX; the buttons are in the rendered HTML.
-  void initSourceLinks(getBaseUrl());
+/** A click on a TOC-style `span[data-target="#id"]` opens the details above its target and jumps there. */
+const jumpToSubtree = (evt: MouseEvent): void => {
+  const target = evt.target;
+  if (!(target instanceof HTMLElement) || target.tagName === "A") {
+    return;
+  }
 
-  // Number citations after math rendering
-  numberCitations();
+  const link = target.closest<HTMLElement>("span[data-target^='#']");
+  const selector = link?.dataset.target;
+  if (!selector) {
+    return;
+  }
+  const tree = document.querySelector<HTMLElement>(selector);
+  if (!tree) {
+    return;
+  }
 
-  // Every renderMath pass above has run, so the failure set is complete.
-  reportMathFailures();
+  openAllDetailsAbove(tree);
+  window.location.assign(selector);
+};
 
+/** Theme toggle, following the OS until a choice is stored. */
+const setupTheme = (): void => {
   const themeToggle = document.getElementById("theme-toggle");
   let prefersDark: MediaQueryList | null;
   try {
@@ -688,44 +731,113 @@ window.addEventListener("load", () => {
     // eslint-disable-next-line sonarjs/deprecation -- legacy Safari <14 fallback: matchMedia only had addListener
     prefersDark?.addListener?.(onSchemeChange);
   }
+};
 
-  const openAllDetailsAbove = (element: Element | null): void => {
-    let cursor: Element | null = element;
-    while (cursor) {
-      if (cursor instanceof HTMLDetailsElement) {
-        cursor.open = true;
-      }
-      cursor = cursor.parentElement;
-    }
-  };
-
-  const jumpToSubtree = (evt: MouseEvent): void => {
-    const target = evt.target;
-    if (!(target instanceof HTMLElement) || target.tagName === "A") {
-      return;
-    }
-
-    const link = target.closest<HTMLElement>("span[data-target]");
-    if (!link) {
-      return;
-    }
-    const selector = link.dataset.target;
-    if (!selector) {
-      return;
-    }
-    const tree = document.querySelector<HTMLElement>(selector);
-    if (!tree) {
-      return;
-    }
-
-    openAllDetailsAbove(tree);
-    window.location.assign(selector);
-  };
-
-  for (const el of document
-    .querySelectorAll<HTMLElement>("[data-target^='#']")) el.addEventListener("click", jumpToSubtree);
-
+/**
+ * Everything bound to the document, the window or the page's own chrome. It runs
+ * once per page load, however many times the content is swapped afterwards.
+ */
+const setupOnce = (): void => {
+  // Highlight once the project's languages are registered; the rest of the page
+  // does not wait for them.
+  languagesReady = registerExtraLanguages();
+  setupTocFloat();
+  setupTocCurrent();
+  setupFootnotes();
+  setupTheme();
+  // One delegated listener covers the TOC, its floating clone and any content swapped in.
+  document.addEventListener("click", jumpToSubtree);
   initializeNinjaKeys();
+};
+
+/**
+ * Enhance `root` and the page state derived from it. Safe to run again on
+ * content that was just inserted: every binding is guarded per element, and the
+ * document-wide passes (citation numbers, the TOC, the failure report) start from scratch.
+ */
+const hydrate = (root: Element): void => {
+  resetMathFailures();
+  void languagesReady.then(() => { processAllCodeBlocks(root); });
+  hydrateSymrefs(root, renderMath);
+  initD3Figures(root);
+  initMarginComments();
+  refreshTocFloat();
+  refreshTocCurrent();
+  hydrateFootnotes(root);
+  // Math is HTML from the build; this pass only catches delimiters in content
+  // that did not come through it, and finds nothing on a built page.
+  renderMath(root instanceof HTMLElement ? root : document.body);
+
+  // Documented symbols only exist once KaTeX has rendered — \notation's marker
+  // becomes a [data-notation] span in KaTeX's output, not in the source HTML.
+  void initNotation(getBaseUrl(), renderMath, root);
+
+  // Give each header's source button its href (editor on localhost, code host
+  // otherwise). Independent of KaTeX; the buttons are in the rendered HTML.
+  void initSourceLinks(getBaseUrl(), root);
+
+  // Number citations after math rendering
+  numberCitations();
+
+  // Every renderMath pass above has run, so the failure set is complete.
+  reportMathFailures();
+};
+
+/**
+ * Move the live figures whose built markup the rebuilt page repeats into
+ * `incoming`, in place of their fresh copies, so they keep running untouched.
+ */
+const carryOverFigures = (current: Element, incoming: Element): void => {
+  const live = [...current.querySelectorAll<HTMLElement>(D3_FIGURES)].filter((el) => builtFigureMarkup.has(el));
+  const fresh = [...incoming.querySelectorAll<HTMLElement>(D3_FIGURES)];
+  const pairs = matchByMarkup(
+    live.map((el) => builtFigureMarkup.get(el) ?? ""),
+    fresh.map((el) => el.outerHTML),
+  );
+  for (const [liveIndex, freshIndex] of pairs) {
+    const keep = live[liveIndex];
+    if (keep) fresh[freshIndex]?.replaceWith(keep);
+  }
+};
+
+/**
+ * Replace the page's content with `next`, the `#grid-wrapper` of the rebuilt
+ * page (parsed by the caller), without a reload.
+ */
+const swapContent = (next: Element): void => {
+  const current = document.getElementById("grid-wrapper");
+  if (!current) return;
+  // Take ownership first, so moving live figures in is a move within one document.
+  const incoming = document.adoptNode(next);
+  if (!(incoming instanceof Element)) return;
+
+  teardownMarginComments();
+  carryOverFigures(current, incoming);
+  window.__foresterD3?.unmountWithin(current);
+  resetNotationRegistry();
+  hidePopover(true);
+
+  const { scrollX, scrollY } = window;
+  current.replaceChildren(...incoming.childNodes);
+  if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
+
+  hydrate(current);
+};
+
+declare global {
+  interface Window {
+    /** Enhance a root, or swap in a rebuilt page's content; installed on load. */
+    __foresterContent?: {
+      readonly swapContent: (next: Element) => void;
+      readonly hydrate: (root: Element) => void;
+    };
+  }
+}
+
+window.addEventListener("load", () => {
+  setupOnce();
+  hydrate(document.body);
+  window.__foresterContent = { swapContent, hydrate };
 });
 
 const initializeNinjaKeys = (): void => {
@@ -769,18 +881,10 @@ const initializeNinjaKeys = (): void => {
         });
       }
 
-      const isTopTree = (entry: ForestEntry): boolean => entry.tags?.includes("top") ?? false;
-
       const addItemToSection = (entry: ForestEntry, section: string, icon?: string): void => {
-        const title = entry.taxon
-          ? (entry.title
-            ? `${entry.taxon}. ${entry.title}`
-            : entry.taxon)
-          : entry.title ?? "Untitled";
-        const fullTitle = `${title} [${entry.uri}]`;
         items.push({
           id: entry.uri,
-          title: fullTitle,
+          title: entryLabel(entry),
           section,
           ...(icon ? { icon } : {}),
           handler: () => {

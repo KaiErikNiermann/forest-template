@@ -44,7 +44,6 @@
   --shadow-popover: 0 8px 24px var(--code-shadow-color);
   --shadow-code: 0 14px 40px -32px var(--code-shadow-color);
   --shadow-modal: 0 20px 60px -10px var(--code-shadow-color);
-  --shadow-drawer: -8px 0 24px var(--code-shadow-color);  /* cast inward, so it leads with x */
   --shadow-card: 0 2px 12px var(--code-shadow-color);
   --shadow-card-flash: 0 4px 16px var(--code-shadow-color);
   --shadow-dev-badge: 0 2px 8px rgb(0 0 0 / 25%);
@@ -52,13 +51,47 @@
   /* Not elevation: a ring drawn with box-shadow, so it costs no layout. */
   --ring-hover: 0 0 0 4px var(--surface-hover);
 
+  /* The default article column. It was 90ex (and 60/3/26ex in margin-comments.css),
+     but an ex is the x-height of whatever font is in use, so the column was
+     8.58px per ex in the fallback face and 7.92px per ex once Inria Sans loaded:
+     it shrank 59px and a centred layout slid 29.5px when the web font arrived.
+     Written in em of the body size instead (12pt, so 1em = 16px), which no font
+     swap moves. 44.55em = 712.8px, what 90ex came to with Inria Sans loaded
+     (x-height 0.495em). em, not rem, because the body size is set in pt: the
+     column keeps tracking the text and not the reader's default font size. */
+  --article-column-w: 44.55em;
+
   /* Stacking order, low to high. */
+  --z-under: -1;          /* a surface under its own content, inside an isolated box */
   --z-raised: 1;          /* lifted within its own flow (toolbars, connectors) */
   --z-sticky: 6;          /* sticky table headers */
   --z-controls: 20;       /* the fixed page-control cluster */
-  --z-drawer-backdrop: 39;
-  --z-drawer: 40;         /* the pop-out TOC, over its backdrop */
   --z-popover: 30;        /* hover previews, above the controls */
   --z-modal: 100;         /* the expanded-code modal */
   --z-dev-badge: 30000;   /* localhost-only failure badge, above everything */
+
+  /* The floating table of contents (chrome/toc-float.css; toc-float.ts reads
+     --toc-float-inline and --toc-handle-hit-inline to decide whether the panel
+     fits beside the article). */
+  --toc-float-inline: 20rem;
+
+  /* Clear of the top-right page controls (1rem inset + 2.5rem buttons + a
+     0.5rem gap), and the same at the bottom so the panel stays centred. */
+  --toc-float-clear-block: 4rem;
+  --toc-handle-inline: 12px;
+  --toc-handle-block: 32px;
+  --toc-handle-hit-inline: 24px;
+  --toc-handle-hit-block: 64px;
+  --toc-handle-rest: 0.45;
+  --toc-fade: 200ms;
+
+  /* Frosted glass: the surface mixed with transparency over a blurred,
+     slightly saturated backdrop. Values from the weatherspark client mod. */
+  --frost-blur: 20px;
+  --frost-saturate: 1.6;
+  --frost-mix: 80%;
+
+  /* A tree page shown inside a flow-board node (chrome/embed.css): the margin
+     round its article, narrower than the page's own since the node is small. */
+  --embed-inset: 0.75rem;
 }

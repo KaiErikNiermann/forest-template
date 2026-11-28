@@ -1,0 +1,88 @@
+/*
+ * The symbol arena page. Loaded after theme/style.css, so the specimens sit in
+ * the site's own type and math fonts; its own rules are one layer.
+ *
+ * The three specimens of a snippet are drawn on a white tile in black whatever
+ * the page theme is, so the measurements compare ink on one fixed background.
+ */
+@layer arena {
+  :root {
+    --arena-font-size: 17.33px; /* 13pt: 10pt math scaled 1.3 by dvisvgm */
+    --arena-space-1: 4px;
+    --arena-space-2: 8px;
+    --arena-space-3: 12px;
+    --arena-space-4: 16px;
+    --arena-radius: 3px;
+    --arena-text-sm: 0.75rem;
+    --arena-text-base: 0.8125rem;
+    --arena-text-title: 1.25rem;
+    --arena-control: 28px;
+    --arena-tile-bg: #fff;
+    --arena-tile-ink: #000;
+    --arena-failure: #b3261e;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --arena-failure: #ff8a80; }
+  }
+
+  body { margin: 0; font-size: var(--arena-text-base); line-height: 1.5; }
+
+  main {
+    display: flex; flex-direction: column; gap: var(--arena-space-3);
+    inline-size: auto; max-inline-size: none; margin: 0; padding: var(--arena-space-4);
+  }
+
+  h1 { margin: 0; font-size: var(--arena-text-title); font-weight: 600; line-height: 1.25; }
+
+  #arena { display: flex; flex-direction: column; gap: var(--arena-space-2); overflow-x: auto; }
+
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--arena-space-3); }
+  .segments { display: flex; border-radius: var(--arena-radius); background: color-mix(in srgb, var(--text-color) 8%, transparent); }
+
+  .segment {
+    min-block-size: var(--arena-control); padding-inline: var(--arena-space-3);
+    border: 0; border-radius: var(--arena-radius); background: transparent; color: var(--muted-color);
+    font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer;
+  }
+  .segment[aria-pressed="true"] { background: color-mix(in srgb, var(--link-color) 18%, transparent); color: var(--text-color); }
+  .segment:hover:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--text-color) 6%, transparent); }
+
+  .filter {
+    min-block-size: var(--arena-control); padding-inline: var(--arena-space-2);
+    border: 1px solid var(--hr-color); border-radius: var(--arena-radius);
+    background: transparent; color: var(--text-color); font: inherit;
+  }
+  .count { margin-inline-start: auto; color: var(--muted-color); font-variant-numeric: tabular-nums; }
+
+  .row {
+    display: grid; align-items: start; column-gap: var(--arena-space-3);
+    grid-template-columns: minmax(11rem, 14rem) repeat(3, minmax(10rem, 1fr)) minmax(19rem, 21rem);
+    padding-block: var(--arena-space-2); border-block-end: 1px solid var(--hr-color);
+  }
+  .rows { display: flex; flex-direction: column; }
+  .row-head { position: sticky; inset-block-start: 0; background: var(--bg-color); padding-block: var(--arena-space-1); }
+  .head { color: var(--muted-color); font-size: var(--arena-text-sm); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+
+  .source { display: flex; flex-direction: column; gap: var(--arena-space-1); min-inline-size: 0; }
+  .source-tex { overflow-wrap: anywhere; font-size: var(--arena-text-base); }
+  .source-note { color: var(--muted-color); font-size: var(--arena-text-sm); }
+
+  .ink {
+    display: inline-block; justify-self: start; box-sizing: content-box; max-inline-size: 100%;
+    padding: var(--arena-space-2); border-radius: var(--arena-radius);
+    background: var(--arena-tile-bg); color: var(--arena-tile-ink);
+
+ --text-color: var(--arena-tile-ink); --bg-color: var(--arena-tile-bg);
+
+    font-size: var(--arena-font-size); line-height: normal;
+  }
+  .ink img { display: block; max-inline-size: none; }
+  .ink .katex { font-size: 1em; }
+  .ink math-field { display: block; }
+
+  .differences { display: flex; flex-direction: column; gap: var(--arena-space-1); font-variant-numeric: tabular-nums; }
+  .difference { display: grid; grid-template-columns: 3.5rem 1fr; column-gap: var(--arena-space-2); white-space: pre; }
+  .difference-column { color: var(--muted-color); }
+  .failure { color: var(--arena-failure); font-size: var(--arena-text-sm); }
+}

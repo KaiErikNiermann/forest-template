@@ -13,5 +13,5 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": []
   },
-  "include": ["style-ui.ts", "theme-ui.ts", "math-layout-probe.ts"]
+  "include": ["style-ui.ts", "theme-ui.ts", "math-layout-probe.ts", "source-edit.ts", "build-status.ts", "live-update.ts", "symbol-arena.ts"]
 }

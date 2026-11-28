@@ -32,6 +32,8 @@ interface RawGraph {
 
 export const graphData: Stage<"graph-data"> = {
   name: "graph-data",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: ["graph-vendor"],
   inputs: [
     "trees/**/*.tree",

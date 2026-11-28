@@ -1,7 +1,7 @@
 /*
  * The in-page table of contents. Every rule is written twice, once for the
- * sidebar list and once for the pop-out drawer's clone of it — the drawer
- * holds a copy of this same markup, so the two must not drift.
+ * sidebar list and once for the floating panel's clone of it (toc-float.ts) —
+ * the panel holds a copy of this same markup, so the two must not drift.
  */
 
 nav#toc {
@@ -13,20 +13,28 @@ nav#toc h1 {
   font-size: 16pt;
 }
 
-/* The pop-out drawer holds a clone of this same list, so every list rule below is
-   shared with `.toc-drawer__body`. Keeping one selector list is what stops the
+/* The floating panel holds a clone of this same list, so every list rule below is
+   shared with `.toc-float__body`. Keeping one selector list is what stops the
    two copies drifting. */
 nav#toc,
 nav#toc a,
-.toc-drawer__body,
-.toc-drawer__body a {
+.toc-float__body,
+.toc-float__body a {
   color: var(--muted-color);
 }
 
 nav#toc .link,
-.toc-drawer__body .link {
+.toc-float__body .link {
  box-shadow: none;
  text-decoration: none;
+}
+
+/* The list and every nested list carry `.block`, so the tree card's hover
+   tint (block.css) used to fill the whole list and each enclosing level at
+   once. Hover belongs to one entry here (the .link rules below). */
+nav#toc .block:hover,
+.toc-float__body .block:hover {
+  background-color: transparent;
 }
 
 nav#toc h2 {
@@ -57,13 +65,14 @@ nav#toc h2 {
  * All geometry derives from the private variables below.
  */
 nav#toc,
-.toc-drawer__body {
+.toc-float__body {
   --_dot: .35em;
   --_dot-gap: .55em;
   --_line-height: 1.35;
   --_gap: .3em;            /* between entries, and from a parent to its first child */
   --_gap-section: .6em;    /* added around a top-level entry that has children */
   --_line: 1px solid var(--control-border);
+  --_hit-pad: .25em;       /* the hover tint's reach past the text, all sides */
 
   /* The dot's centre, measured from the top of its row: half the first line. */
   --_dot-y: calc(var(--_line-height) * 1em / 2);
@@ -73,7 +82,7 @@ nav#toc,
 }
 
 nav#toc ul,
-.toc-drawer__body ul {
+.toc-float__body ul {
   list-style-type: none;
   display: grid;
   grid-template-columns: var(--_dot) auto 1fr;
@@ -89,13 +98,13 @@ nav#toc ul,
    pair, so two adjacent sections get it once. */
 nav#toc > .block > ul > li:has(> ul > li) + li,
 nav#toc > .block > ul > li:has(> ul > li):not(:first-child),
-.toc-drawer__body > ul > li:has(> ul > li) + li,
-.toc-drawer__body > ul > li:has(> ul > li):not(:first-child) {
+.toc-float__body > ul > li:has(> ul > li) + li,
+.toc-float__body > ul > li:has(> ul > li):not(:first-child) {
   margin-block-start: var(--_gap-section);
 }
 
 nav#toc li,
-.toc-drawer__body li {
+.toc-float__body li {
   position: relative;
   grid-column: 1 / -1;
   display: grid;
@@ -112,7 +121,7 @@ nav#toc li,
 /* The dot, and with it the click target that opens the tree. It stretches over
    the whole title row so a child list's trunk can hang off its bottom. */
 nav#toc a.bullet,
-.toc-drawer__body a.bullet {
+.toc-float__body a.bullet {
   grid-row: 1;
   align-self: stretch;
   position: relative;
@@ -120,7 +129,7 @@ nav#toc a.bullet,
 }
 
 nav#toc a.bullet::before,
-.toc-drawer__body a.bullet::before {
+.toc-float__body a.bullet::before {
   content: "";
   position: absolute;
   inset-inline-start: 0;
@@ -133,7 +142,7 @@ nav#toc a.bullet::before,
 }
 
 nav#toc li:has(> ul > li) > a.bullet::after,
-.toc-drawer__body li:has(> ul > li) > a.bullet::after {
+.toc-float__body li:has(> ul > li) > a.bullet::after {
   content: "";
   position: absolute;
   inset-inline-start: calc(var(--_dot) / 2);
@@ -141,16 +150,46 @@ nav#toc li:has(> ul > li) > a.bullet::after,
   border-inline-start: var(--_line);
 }
 
-/* The label and title are the grid items; the link wrapping them only routes
-   clicks, which still bubble to it from either. */
+/* The link is the entry's own row: it spans the label and title columns as a
+   subgrid, so sibling labels still share one column, and it is the box the
+   hover tint fills. The negative margin cancels the padding, so the tint
+   reaches past the text without moving it. The child list is a separate row,
+   so hovering an entry never tints its children or its parent. */
 nav#toc li > .link,
-.toc-drawer__body li > .link {
-  display: contents;
+.toc-float__body li > .link {
+  grid-row: 1;
+  grid-column: 2 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  padding: var(--_hit-pad);
+  margin: calc(-1 * var(--_hit-pad));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+nav#toc li > .link:hover,
+nav#toc li:has(> a.bullet:hover) > .link,
+.toc-float__body li > .link:hover,
+.toc-float__body li:has(> a.bullet:hover) > .link {
+  background-color: var(--surface-hover);
+}
+
+nav#toc li > .link:active,
+.toc-float__body li > .link:active {
+  background-color: var(--affordance-hover);
+}
+
+/* The section being read (marked by toc-current.ts) is emphasised in its text,
+   so it stays distinct from the hover tint when the two meet. */
+nav#toc li > .link[aria-current="location"],
+.toc-float__body li > .link[aria-current="location"] {
+  color: var(--text-color);
+  font-weight: 600;
 }
 
 nav#toc .link > .taxon,
-.toc-drawer__body .link > .taxon {
-  grid-row: 1;
+.toc-float__body .link > .taxon {
   color: inherit;
   font-family: var(--code-font-stack);
   font-size: .8em;
@@ -159,15 +198,14 @@ nav#toc .link > .taxon,
 }
 
 nav#toc .link > .toc-title,
-.toc-drawer__body .link > .toc-title {
-  grid-row: 1;
+.toc-float__body .link > .toc-title {
   min-inline-size: 0;
 }
 
 /* A child list is a level, not a fourth column: it takes its own row, starting
    in the parent's label column. */
 nav#toc li > ul,
-.toc-drawer__body li > ul {
+.toc-float__body li > ul {
   grid-row: 2;
   grid-column: 2 / -1;
   margin-block-start: var(--_gap);
@@ -176,14 +214,14 @@ nav#toc li > ul,
 /* Leaf entries carry an empty child list; without this it becomes an empty
    row that still takes the gap above it. */
 nav#toc li > ul:empty,
-.toc-drawer__body li > ul:empty {
+.toc-float__body li > ul:empty {
   display: none;
 }
 
 nav#toc li li::before,
 nav#toc li li:not(:last-child)::after,
-.toc-drawer__body li li::before,
-.toc-drawer__body li li:not(:last-child)::after {
+.toc-float__body li li::before,
+.toc-float__body li li:not(:last-child)::after {
   content: "";
   position: absolute;
   inset-inline-start: var(--_trunk-x);
@@ -193,7 +231,7 @@ nav#toc li li:not(:last-child)::after,
 
 /* The elbow: from the gap above, down and round into this entry's dot. */
 nav#toc li li::before,
-.toc-drawer__body li li::before {
+.toc-float__body li li::before {
   inline-size: calc(-1 * var(--_trunk-x) - var(--_dot-gap) / 3);
   block-size: calc(var(--_gap) + var(--_dot-y));
   border-block-end: var(--_line);
@@ -204,6 +242,6 @@ nav#toc li li::before,
    begins where the elbow starts to curve rather than at the top: the line
    colour is translucent, so any stretch the two pieces both draw shows darker. */
 nav#toc li li:not(:last-child)::after,
-.toc-drawer__body li li:not(:last-child)::after {
+.toc-float__body li li:not(:last-child)::after {
   inset-block: calc(var(--_dot-y) - var(--radius)) 0;
 }

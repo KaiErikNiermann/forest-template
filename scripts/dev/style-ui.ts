@@ -2,7 +2,7 @@
  * Dev-only visual styling for tables & figures (strict TypeScript).
  *
  * Served — type-stripped by esbuild — at /__dev/style-ui.js by the dev server
- * (server.ts), injected only on localhost; never part of the published output.
+ * (server.ts), injected only for a trusted peer (server.ts isTrustedPeer); never part of the published output.
  * Decorates each
  *   figure.embed-image[data-style-id],  table.data-table[data-style-id]  and
  *   figure.tex-figure[data-style-id]    (\texfig / \ltexfig / \algo)
@@ -24,6 +24,8 @@
  * Typechecked via scripts/dev/tsconfig.json (DOM lib); excluded from the Node
  * program in the root tsconfig.
  */
+
+import { glyph } from "./icons";
 
 type Align = "left" | "center" | "right";
 
@@ -48,7 +50,7 @@ interface Overlay {
 
 (() => {
   "use strict";
-  if (!(location.hostname === "localhost" || location.hostname === "127.0.0.1")) return;
+  // Only the dev server serves this module, and only to a trusted peer (server.ts isTrustedPeer).
   const win = window as Window & { __styleUiLoaded?: boolean };
   if (win.__styleUiLoaded) return;
   win.__styleUiLoaded = true;
@@ -188,12 +190,9 @@ interface Overlay {
   const stateMap = new WeakMap<HTMLElement, StyleState>();
 
   // ---- lucide-style text-align icons (left / center / right) ----------------
-  const alignSvg = (lines: string): string =>
-    '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" ' +
-    'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + lines + "</svg>";
-  const SVG_LEFT = alignSvg('<line x1="21" y1="6" x2="3" y2="6"/><line x1="15" y1="12" x2="3" y2="12"/><line x1="17" y1="18" x2="3" y2="18"/>');
-  const SVG_CENTER = alignSvg('<line x1="21" y1="6" x2="3" y2="6"/><line x1="17" y1="12" x2="7" y2="12"/><line x1="19" y1="18" x2="5" y2="18"/>');
-  const SVG_RIGHT = alignSvg('<line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="12" x2="9" y2="12"/><line x1="21" y1="18" x2="7" y2="18"/>');
+  const SVG_LEFT = glyph("align-left", 14);
+  const SVG_CENTER = glyph("align-center", 14);
+  const SVG_RIGHT = glyph("align-right", 14);
 
   // ---- toast ----------------------------------------------------------------
   const toast = (msg: string, ok = true): void => {
@@ -333,7 +332,7 @@ interface Overlay {
   const inFlight = new Set<string>();
   let lastActivity = 0;
 
-  const touch = (): void => { lastActivity = Date.now(); };
+  const touch = (): void => { lastActivity = performance.now(); };
 
   // The dev server serves the forest under its `forest.toml url` path segment,
   // which it hands us as `__devSite` (falling back to forester's default).
@@ -362,6 +361,8 @@ interface Overlay {
       method: "POST",
       headers: { "Content-Type": "text/plain", "X-Forester-Dev-Token": (window as Window & { __devToken?: string }).__devToken ?? "" },
       body: w.body,
+      // A write that never settles would keep this key, and the page's live reload, held for good.
+      signal: AbortSignal.timeout(15_000),
     })
       .then((r) => { if (!r.ok) { throw new Error("HTTP " + r.status); } return r.json() as Promise<{ action?: string; file?: string }>; })
       .then((j) => { toast("styled → " + (j.action ?? "ok") + (j.file ? " in " + j.file : "")); })
@@ -409,7 +410,34 @@ interface Overlay {
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
   const px = (n: number): string => Math.round(n) + "px";
-  const clearOverlay = (): void => { overlay?.root.remove(); overlay = null; active = null; };
+
+  // The overlay lives only while its block is on screen. `onScreen` is kept
+  // current by an IntersectionObserver on the active block; leaving the viewport
+  // removes the overlay at once, whatever HIDE_GRACE says, because `reposition`
+  // clamps the toolbar to the viewport and would otherwise pin it to the top
+  // edge for a block that is no longer there. A drag in progress is the one
+  // exception (it may autoscroll the block out): it ends the overlay when it
+  // ends, via `settleVisibility`.
+  let onScreen = true;
+  let visibility: IntersectionObserver | undefined;
+  const clearOverlay = (): void => {
+    visibility?.disconnect();
+    visibility = undefined;
+    overlay?.root.remove();
+    overlay = null;
+    active = null;
+  };
+  const settleVisibility = (): void => { if (!onScreen && !dragging) clearOverlay(); };
+  const watchVisibility = (block: HTMLElement): void => {
+    onScreen = true;
+    visibility = new IntersectionObserver((entries) => {
+      const last = entries.at(-1);
+      if (!last) return;
+      onScreen = last.isIntersecting;
+      settleVisibility();
+    });
+    visibility.observe(block);
+  };
 
   /**
    * Run a pointer drag to completion. Listeners live on `window`, not the 6px
@@ -441,6 +469,7 @@ interface Overlay {
       window.removeEventListener("pointercancel", end);
       handle.removeEventListener("lostpointercapture", end);
       onEnd();
+      settleVisibility();
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", end);
@@ -459,27 +488,46 @@ interface Overlay {
   // element's centre, so the element is offset to put that centre on the edge.
   const HANDLE_INSET = 4;
 
+  /**
+   * The horizontal extent of `el` that is actually visible. A table wider than
+   * the content column scrolls inside its `.table-scroll` box, so the parts
+   * outside the box are clipped; handles placed from the table's full rect
+   * would otherwise be drawn past the article, over the TOC.
+   */
+  const visibleSpan = (el: HTMLElement): { left: number; right: number } => {
+    const r = el.getBoundingClientRect();
+    const box = el.closest(".table-scroll")?.getBoundingClientRect();
+    return box ? { left: Math.max(r.left, box.left), right: Math.min(r.right, box.right) } : { left: r.left, right: r.right };
+  };
+
+  /** Place a vertical handle on edge `x`, or hide it while that edge is scrolled out of view. */
+  const placeEdge = (el: HTMLElement, x: number, top: number, height: number, span: { left: number; right: number }): void => {
+    const visible = x >= span.left - 1 && x <= span.right + 1;
+    el.style.display = visible ? "" : "none";
+    if (!visible) return;
+    el.style.left = px(x - HANDLE_INSET);
+    el.style.top = px(top);
+    el.style.height = px(height);
+  };
+
   const positionColHandle = (h: ColHandle): void => {
     if (!active) return;
-    const cr = h.cell.getBoundingClientRect();
-    h.el.style.left = px(cr.right - HANDLE_INSET);
-    h.el.style.top = px(cr.top);
-    h.el.style.height = px(active.getBoundingClientRect().height);
+    const ar = active.getBoundingClientRect();
+    placeEdge(h.el, h.cell.getBoundingClientRect().right, ar.top, ar.height, visibleSpan(active));
   };
 
   const reposition = (): void => {
     if (!active || !overlay) return;
     const r = active.getBoundingClientRect();
-    // toolbar: centered above the block, clamped on-screen, clear of the handles
+    const span = visibleSpan(active);
+    // toolbar: centered above the visible part of the block, clamped on-screen
     const bar = overlay.bar;
-    const bx = r.left + (r.width - bar.offsetWidth) / 2;
+    const bx = span.left + (span.right - span.left - bar.offsetWidth) / 2;
     bar.style.left = px(Math.max(4, Math.min(bx, window.innerWidth - bar.offsetWidth - 4)));
     bar.style.top = px(Math.max(4, r.top - bar.offsetHeight - 8));
     // width edge handle: always the right edge (resize is side-agnostic)
     const sr = sizingEl(active).getBoundingClientRect();
-    overlay.edge.style.left = px(sr.right - HANDLE_INSET);
-    overlay.edge.style.top = px(sr.top);
-    overlay.edge.style.height = px(sr.height);
+    placeEdge(overlay.edge, sr.right, sr.top, sr.height, span);
     for (const handle of overlay.cols) positionColHandle(handle);
   };
 
@@ -593,6 +641,7 @@ interface Overlay {
     document.body.append(root);
     overlay = { root, bar, edge, widthInput, cols };
     reposition();
+    watchVisibility(block);
   };
 
   /** True while the overlay owns the caret (typing a width) — never yank it. */
@@ -640,7 +689,7 @@ interface Overlay {
     || pending.size > 0
     || writeTimers.size > 0
     || inFlight.size > 0
-    || (lastActivity !== 0 && Date.now() - lastActivity < IDLE_GRACE);
+    || (lastActivity !== 0 && performance.now() - lastActivity < IDLE_GRACE);
 
   (window as Window & { __styleUi?: { busy: () => boolean; flush: () => void; notify: (m: string) => void } })
     .__styleUi = { busy, flush, notify: (m: string) => { toast(m); } };

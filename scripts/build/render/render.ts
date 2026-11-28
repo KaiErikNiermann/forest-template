@@ -161,6 +161,9 @@ export const renderSection = (tree: FrTree, ctxIn: RenderContext): ElementConten
   const cls = tree.attrs["show-metadata"] === "false" ? "block hide-metadata" : "block";
   const sectionProps: Record<string, string> = { lang, class: cls };
   if (tree.frontmatter.taxon) sectionProps["data-taxon"] = tree.frontmatter.taxon;
+  // The \subtree or \transclude that made it (fr:src), for the page editors.
+  const src = tree.attrs["data-src"];
+  if (src !== undefined) sectionProps["data-src"] = src;
 
   const body: ElementContent[] =
     tree.attrs["show-heading"] === "false"

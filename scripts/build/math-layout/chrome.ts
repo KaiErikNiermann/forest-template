@@ -298,7 +298,9 @@ export class ChromeBrowser {
     );
     try {
       const port = await awaitDebugPort(userDataDir, signal);
-      const version = (await fetch(`http://127.0.0.1:${port}/json/version`).then((r) => r.json())) as {
+      // A browser that accepts the connection and never answers must not hang the build.
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(CALL_TIMEOUT_MS)]);
+      const version = (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: deadline }).then((r) => r.json())) as {
         webSocketDebuggerUrl?: string;
       };
       if (!version.webSocketDebuggerUrl) throw new Error("chrome exposed no browser endpoint");

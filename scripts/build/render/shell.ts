@@ -5,9 +5,25 @@
  */
 import { h } from "hastscript";
 import type { Element } from "hast";
-import { SUN_ICON, MOON_ICON, SHARE_ICON, SOURCE_ICON, EYE_ICON, EYE_OFF_ICON, LIST_ICON } from "./icons";
+import { SUN_ICON, MOON_ICON, SHARE_ICON, SOURCE_ICON, EYE_ICON, EYE_OFF_ICON } from "./icons";
 
 const stylesheet = (href: string): Element => h("link", { rel: "stylesheet", href });
+
+/**
+ * The faces the first paint sets text and math in. Every @font-face is
+ * font-display: swap, so without these a page paints in fallback fonts and
+ * reflows when they arrive (0.16 of layout shift on a math-heavy page); fetched
+ * from here they arrive with the stylesheet instead.
+ */
+const FIRST_PAINT_FONTS = [
+  "fonts/inria-sans-v14-latin_latin-ext-regular.woff2",
+  "fonts/inria-sans-v14-latin_latin-ext-italic.woff2",
+  "fonts/inria-sans-v14-latin_latin-ext-700.woff2",
+  "fonts/eulervm/EulerMath-Regular.woff2",
+  "fonts/KaTeX_Main-Regular.woff2",
+  "fonts/KaTeX_Math-Italic.woff2",
+] as const;
+const preloadFont = (href: string): Element => h("link", { rel: "preload", href, as: "font", type: "font/woff2", crossorigin: "" });
 const script = (src: string, attrs: Record<string, unknown> = {}): Element => h("script", { ...attrs, src });
 
 // Theme is resolved synchronously in a blocking <head> script — BEFORE the body is
@@ -18,7 +34,10 @@ const script = (src: string, attrs: Record<string, unknown> = {}): Element => h(
 // sets `color-scheme` on the root so the UA canvas/scrollbars match from frame one
 // (else Firefox paints its dark-mode default canvas through the bg-less <html> — a
 // gray flash). Keyed string mirrors THEME_KEY in forester.ts ("forester-theme").
-const THEME_BOOTSTRAP = `(function(){try{var t=localStorage.getItem("forester-theme");var k=(t==="light"||t==="dark")?t:((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light");var e=document.documentElement;e.setAttribute("data-theme",k);e.style.colorScheme=k;}catch(_){}})();`;
+// A `?embed` query marks the root with `data-embed` in the same pass, so a page
+// shown inside the flow board's tree nodes (theme/flow/TreeNode.svelte) drops
+// its page chrome from the first frame (theme/css/chrome/embed.css).
+const THEME_BOOTSTRAP = `(function(){try{var t=localStorage.getItem("forester-theme");var k=(t==="light"||t==="dark")?t:((window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches)?"dark":"light");var e=document.documentElement;e.setAttribute("data-theme",k);e.style.colorScheme=k;if(new URLSearchParams(location.search).has("embed"))e.setAttribute("data-embed","");}catch(_){}})();`;
 
 /** Inline blocking <head> script that sets the theme on :root before first paint (anti-FOUC). */
 export const themeBootstrap = (): Element => h("script", [{ type: "text", value: THEME_BOOTSTRAP }]);
@@ -38,6 +57,7 @@ export const renderHead = (baseUrl: string, titleText: string): Element =>
     stylesheet(`${baseUrl}verso-assets/verso-vars.css`),
     stylesheet(`${baseUrl}verso-assets/verso-snippet.css`),
     stylesheet(`${baseUrl}verso-assets/-verso-data/tippy-border.css`),
+    ...FIRST_PAINT_FONTS.map((f) => preloadFont(`${baseUrl}${f}`)),
     stylesheet(`${baseUrl}style.css`),
     script(`${baseUrl}verso-assets/-verso-data/popper.min.js`),
     script(`${baseUrl}verso-assets/-verso-data/tippy-bundle.umd.min.js`),
@@ -68,21 +88,12 @@ const commentsToggle = (): Element =>
     ],
   );
 
-// Opens the table of contents in a side drawer. Rendered `hidden`: toc-popout.ts
-// reveals it only once the real TOC is actually out of view (scrolled past, or
-// pushed below the fold by the narrow layout), and never at all on a page that
-// has no TOC. It sits FIRST in the cluster, which is right-anchored — so when it
-// appears it grows leftward and the theme/comments buttons never shift.
-const tocToggle = (): Element =>
-  h(
-    "button",
-    { id: "toc-toggle", class: "page-control toc-toggle", type: "button", hidden: true, "aria-expanded": "false", "aria-label": "Show table of contents", title: "Show table of contents" },
-    [h("span", { class: "page-control__icon", "aria-hidden": "true" }, [LIST_ICON])],
-  );
-
-/** The fixed top-right cluster of page-chrome buttons (TOC + hide-comments + theme). */
+/**
+ * The fixed top-right cluster of page-chrome buttons (hide-comments + theme).
+ * The table of contents has its own chevron at the right edge (toc-float.ts).
+ */
 export const pageControls = (): Element =>
-  h("div", { class: "page-controls" }, [tocToggle(), commentsToggle(), themeToggle()]);
+  h("div", { class: "page-controls" }, [commentsToggle(), themeToggle()]);
 
 export const homeHeader = (baseUrl: string): Element =>
   h("header", { class: "header" }, [

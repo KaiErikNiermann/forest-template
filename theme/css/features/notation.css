@@ -65,8 +65,11 @@
 
 /* Keyboard / assistive-tech affordance. KaTeX marks its visual output
    aria-hidden and drops \htmlData from the MathML branch, so the symbol itself
-   can never be an accessible trigger — this anchor sits after the .katex root,
-   outside that subtree, off-screen until focused. */
+   can never be an accessible trigger — this anchor is the last child of the
+   .katex root, after (outside) that subtree, off-screen until focused. It is
+   absolutely positioned, so its containing block must be inside any scroll box
+   its formula sits in (`.katex` is position: relative, see math.css); otherwise
+   its static position can lie past the column and widen the page. */
 .notation-a11y {
   position: absolute;
   inline-size: 1px;

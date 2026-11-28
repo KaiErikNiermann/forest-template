@@ -25,7 +25,8 @@ interface NotationRegistry {
   readonly entries: Readonly<Record<string, NotationEntry>>;
 }
 
-const HYDRATED = "notationHydrated";
+/** Spans already wired, so hydrating a root twice adds no second listener or anchor. */
+const hydrated = new WeakSet<HTMLElement>();
 
 const HTML_ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",
@@ -52,7 +53,8 @@ const popoverHtml = (entry: NotationEntry): string => {
  * attributes from the MathML branch entirely, so the hover trigger is
  * unreachable by assistive tech and cannot be made reachable in place —
  * `tabindex` inside an `aria-hidden` subtree is an anti-pattern. Instead an
- * off-screen anchor is placed *after* the `.katex` root, outside that subtree.
+ * off-screen anchor is placed at the end of the `.katex` root, after (outside)
+ * the aria-hidden `.katex-html` subtree.
  */
 const a11yAnchor = (entry: NotationEntry): HTMLAnchorElement => {
   const a = document.createElement("a");
@@ -67,10 +69,10 @@ const hydrateOne = (
   registry: NotationRegistry,
   renderMath: (el: HTMLElement) => void,
 ): void => {
-  if (span.dataset[HYDRATED] === "true") return;
+  if (hydrated.has(span)) return;
   const addr = span.dataset["notation"]?.trim();
   if (!addr) return;
-  span.dataset[HYDRATED] = "true";
+  hydrated.add(span);
 
   const entry = registry.entries[addr];
   // The affordance is only added once we know there is something to show, so a
@@ -89,8 +91,21 @@ const hydrateOne = (
   span.addEventListener("mouseleave", () => hidePopover());
 
   if (!entry) return;
+  // A click goes to the symbol's note. A tap has no hover before it, so it only
+  // opens the popover, whose links lead on; navigating at once would leave the
+  // page before the popover could be read.
+  let touched = false;
+  span.addEventListener("pointerdown", (event) => {
+    touched = event.pointerType === "touch";
+  });
   span.addEventListener("click", (event) => {
-    if (!event.defaultPrevented) globalThis.location.assign(entry.href);
+    if (event.defaultPrevented) return;
+    if (touched) {
+      event.preventDefault();
+      open();
+      return;
+    }
+    globalThis.location.assign(entry.href);
   });
 
   const katexRoot = span.closest(".katex");
@@ -106,30 +121,55 @@ const hydrateOne = (
     span.classList.remove("is-active");
     hidePopover();
   });
-  katexRoot.after(anchor);
+  // Inside the root, after the aria-hidden `.katex-html`: `.katex` is the
+  // anchor's containing block (math.css), so a formula that overflows its column
+  // takes the anchor with it into the scroll box instead of leaving it at a
+  // static position that widens the page.
+  katexRoot.append(anchor);
+};
+
+let registryLoad: Promise<NotationRegistry> | null = null;
+
+const fetchRegistry = async (baseUrl: string): Promise<NotationRegistry> => {
+  const response = await fetch(`${baseUrl}notation.json`);
+  if (!response.ok) throw new Error(`notation.json (${response.status})`);
+  return (await response.json()) as NotationRegistry;
+};
+
+/** One request serves every root hydrated until `resetNotationRegistry`; a failed one is retried. */
+const loadRegistry = (baseUrl: string): Promise<NotationRegistry> => {
+  registryLoad ??= fetchRegistry(baseUrl).catch((error: unknown) => {
+    registryLoad = null;
+    throw error;
+  });
+  return registryLoad;
+};
+
+/** Forget the fetched registry: a rebuild can change what a symbol's note says. */
+export const resetNotationRegistry = (): void => {
+  registryLoad = null;
 };
 
 /**
- * Wire up every documented symbol on the page. No-ops (and issues no request)
- * when the page contains none, which is most pages.
+ * Wire up every documented symbol under `root`. No-ops (and issues no request)
+ * when it contains none, which is most pages.
  */
 export const initNotation = async (
   baseUrl: string,
   renderMath: (el: HTMLElement) => void,
+  root: Element = document.body,
 ): Promise<void> => {
   // Skip triggers inside the popover itself: a symbol's own documentation tree
   // typically uses the symbol, so injected summaries contain further
   // [data-notation] spans. They still render; they just don't nest popovers.
-  const spans = [...document.querySelectorAll<HTMLElement>(".katex [data-notation]")].filter(
+  const spans = [...root.querySelectorAll<HTMLElement>(".katex [data-notation]")].filter(
     (s) => !isInsidePopover(s),
   );
   if (spans.length === 0) return;
 
   let registry: NotationRegistry;
   try {
-    const response = await fetch(`${baseUrl}notation.json`);
-    if (!response.ok) throw new Error(`notation.json (${response.status})`);
-    registry = (await response.json()) as NotationRegistry;
+    registry = await loadRegistry(baseUrl);
   } catch (error) {
     console.warn("notation registry unavailable", error);
     return;

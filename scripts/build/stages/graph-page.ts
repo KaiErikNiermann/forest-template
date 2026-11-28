@@ -17,6 +17,8 @@ import type { Stage } from "../types";
  */
 export const graphPage: Stage<"graph-page"> = {
   name: "graph-page",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: ["graph-data", "graph-vendor"],
   inputs: [
     "vendor/graph-view/graph.js",

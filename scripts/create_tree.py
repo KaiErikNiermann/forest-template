@@ -79,45 +79,49 @@ def create_tree_files(
     return created_paths
 
 
-def parse_interpolation_range(spec: str) -> tuple[int, int, int, bool]:
-    cleaned_spec = spec.strip()
-    if not cleaned_spec:
-        raise ValueError("Interpolation range cannot be empty.")
-
-    inclusive_stop = True
-    range_payload = cleaned_spec
-    if cleaned_spec[0] in {"[", "("}:
-        if len(cleaned_spec) < 2:
+def _unwrap_range_brackets(cleaned_spec: str) -> tuple[str, bool]:
+    """Strip matched ``[]``/``()`` and return ``(payload, inclusive_stop)``."""
+    if cleaned_spec[0] not in {"[", "("}:
+        if cleaned_spec[-1] in {"]", ")"}:
             raise ValueError(
-                "Interpolation range must include both opening and closing brackets."
+                "Interpolation range brackets must wrap the entire range expression."
             )
-        opening, closing = cleaned_spec[0], cleaned_spec[-1]
-        if (opening == "[" and closing != "]") or (opening == "(" and closing != ")"):
-            raise ValueError(
-                "Interpolation range brackets must be matched: "
-                "'[start:step:stop]' or '(start:step:stop)'."
-            )
-        inclusive_stop = opening == "["
-        range_payload = cleaned_spec[1:-1].strip()
-    elif cleaned_spec[-1] in {"]", ")"}:
+        return cleaned_spec, True
+    if len(cleaned_spec) < 2:
         raise ValueError(
-            "Interpolation range brackets must wrap the entire range expression."
+            "Interpolation range must include both opening and closing brackets."
         )
+    opening, closing = cleaned_spec[0], cleaned_spec[-1]
+    if (opening == "[" and closing != "]") or (opening == "(" and closing != ")"):
+        raise ValueError(
+            "Interpolation range brackets must be matched: "
+            "'[start:step:stop]' or '(start:step:stop)'."
+        )
+    return cleaned_spec[1:-1].strip(), opening == "["
 
+
+def _parse_range_triplet(range_payload: str) -> tuple[int, int, int]:
+    """Parse ``start:step:stop`` into integers; the step may not be 0."""
     parts = [part.strip() for part in range_payload.split(RANGE_DELIMITER)]
     if len(parts) != 3 or any(part == "" for part in parts):
         raise ValueError(
             "Interpolation range must follow start:step:stop (for example: 1:1:7)."
         )
-
     try:
         start, step, stop = [int(part) for part in parts]
     except ValueError as exc:
         raise ValueError("Interpolation range values must be integers.") from exc
-
     if step == 0:
         raise ValueError("Interpolation step cannot be 0.")
+    return start, step, stop
 
+
+def parse_interpolation_range(spec: str) -> tuple[int, int, int, bool]:
+    cleaned_spec = spec.strip()
+    if not cleaned_spec:
+        raise ValueError("Interpolation range cannot be empty.")
+    range_payload, inclusive_stop = _unwrap_range_brackets(cleaned_spec)
+    start, step, stop = _parse_range_triplet(range_payload)
     return start, step, stop, inclusive_stop
 
 
@@ -137,39 +141,39 @@ def expand_interpolation_values(
     return values
 
 
-def build_titles(
-    count: int,
+def _check_title_options(
     title: str | None,
     interpolation_template: str | None,
     interpolation_range: str | None,
-) -> list[str | None]:
+) -> None:
+    """Reject option combinations that cannot be used together."""
     if title is not None and interpolation_template is not None:
         raise ValueError(
             "Cannot use both --title and --interpolate/-i at the same time."
         )
-    if title is not None:
-        if interpolation_range is not None:
-            raise ValueError(
-                "Interpolation range (--range/-r) cannot be used with --title."
-            )
-        return [title for _ in range(count)]
-    if interpolation_template is None:
-        if interpolation_range is not None:
-            raise ValueError(
-                "Interpolation range (--range/-r) requires --interpolate/-i."
-            )
-        return [None for _ in range(count)]
-
-    values = list(range(1, count + 1))
-    if interpolation_range is not None:
-        parsed_range = parse_interpolation_range(interpolation_range)
-        values = expand_interpolation_values(*parsed_range)
-
-    if len(values) != count:
+    if title is not None and interpolation_range is not None:
         raise ValueError(
-            f"Interpolation produced {len(values)} value(s), but --num/-n was {count}."
+            "Interpolation range (--range/-r) cannot be used with --title."
+        )
+    if (
+        title is None
+        and interpolation_template is None
+        and interpolation_range is not None
+    ):
+        raise ValueError(
+            "Interpolation range (--range/-r) requires --interpolate/-i."
         )
 
+
+def _interpolation_values(count: int, interpolation_range: str | None) -> list[int]:
+    """Return the index values: ``1..count`` or the expanded range."""
+    if interpolation_range is None:
+        return list(range(1, count + 1))
+    return expand_interpolation_values(*parse_interpolation_range(interpolation_range))
+
+
+def _render_titles(interpolation_template: str, values: Sequence[int]) -> list[str]:
+    """Substitute each value into the template as ``$i``."""
     normalized_template = interpolation_template.replace("{i}", "${i}")
     if "${i}" not in normalized_template and "$i" not in normalized_template:
         raise ValueError(
@@ -178,12 +182,31 @@ def build_titles(
             "If you pass '$i' in a shell command, use single quotes around the "
             "template or escape '$' as '\\$i'."
         )
-
     template = Template(normalized_template)
     try:
         return [template.substitute(i=str(value)) for value in values]
     except (KeyError, ValueError) as exc:
         raise ValueError(f"Invalid interpolation template: {exc}") from exc
+
+
+def build_titles(
+    count: int,
+    title: str | None,
+    interpolation_template: str | None,
+    interpolation_range: str | None,
+) -> list[str | None]:
+    _check_title_options(title, interpolation_template, interpolation_range)
+    if title is not None:
+        return [title for _ in range(count)]
+    if interpolation_template is None:
+        return [None for _ in range(count)]
+
+    values = _interpolation_values(count, interpolation_range)
+    if len(values) != count:
+        raise ValueError(
+            f"Interpolation produced {len(values)} value(s), but --num/-n was {count}."
+        )
+    return list(_render_titles(interpolation_template, values))
 
 
 def append_transclude_lines(

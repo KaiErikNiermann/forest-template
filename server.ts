@@ -3,21 +3,43 @@ import * as esbuild from "esbuild";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import chokidar from "chokidar";
 import serveStatic from "serve-static";
 import { WebSocket, WebSocketServer } from "ws";
+import { applyBuildEvent, endRun, PAGE_ASSET_STAGES, PAGES_READY_STAGE, ranStages, startRun, type BuildRun } from "./scripts/build/build-run";
+import { forestEditorMacros } from "./scripts/build/editor-macros";
+import { handleArena } from "./scripts/symbol-arena/routes";
+import { viewBundle } from "./scripts/build/prose/bundle-view";
+import { isFieldRequest, isInsertRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./scripts/build/prose/load";
+import { forestTaxa } from "./scripts/build/taxa";
+import type { ViewFile } from "./scripts/build/prose/view";
+import { themeBootstrap } from "./scripts/build/render/shell";
+import { toHtml } from "hast-util-to-html";
+import type { BuildEvent } from "./scripts/build/types";
 import { frontmatterInsertIndex, setStyleMeta, setStyleMetaInSubtree } from "./scripts/build/frontmatter";
+import {
+  formatSourceSpan, isEditableSourceFile, parseSourceSpan, spliceSource, type SourceSpan, type SpliceResult,
+} from "./scripts/build/source-span";
 import { locationsInSource } from "./scripts/build/source-links/locate";
 import { SOURCE_LINKS, editorCommand } from "./scripts/build/source-links/config";
 import {
-  DEV_TOKEN_HEADER, STYLE_ID_RE, isAllowedHost, isAllowedOrigin, isValidToken, newDevToken,
+  DEV_TOKEN_HEADER, LAN_COOKIE, STYLE_ID_RE, isAllowedHost, isAllowedOrigin, isValidToken, lanCookieOf, lanRedirectTarget, newDevToken,
 } from "./scripts/dev-guard";
 
-const PORT = 1313;
-const WS_PORT = 35_729;
-const BIND_HOST = process.env.BIND_HOST ?? "127.0.0.1";
-const WS_HOST = "127.0.0.1";
+// Overridable so several dev servers can run at once (the e2e harness runs one per worker).
+const PORT = Number(process.env["DEV_PORT"] ?? 1313);
+const WS_PORT = Number(process.env["DEV_WS_PORT"] ?? 35_729);
+// LAN mode, for testing on a phone: DEV_LAN_HOST is this machine's LAN address.
+// The server then listens on every interface, and a request from anywhere but
+// loopback must carry the LAN cookie, which opening the printed `?lan=` URL
+// sets (scripts/dev-guard.ts LAN_COOKIE). DEV_LAN_TOKEN keeps the token across
+// restarts. Off unless set.
+const LAN_HOST = process.env["DEV_LAN_HOST"] || undefined;
+const LAN_TOKEN = LAN_HOST === undefined ? null : (process.env["DEV_LAN_TOKEN"] ?? newDevToken());
+const BIND_HOST = LAN_HOST === undefined ? (process.env.BIND_HOST ?? "127.0.0.1") : "0.0.0.0";
 const ROOT = path.join(__dirname, "output");
 const TREES_ROOT = path.join(__dirname, "trees");
 const ASSETS_ROOT = path.join(__dirname, "assets");
@@ -54,6 +76,9 @@ const SERVE_ONLY = process.env.SERVE_ONLY === "1";
 
 type BuildStatus = "idle" | "building";
 let buildStatus: BuildStatus = "idle";
+// The latest build's stages, folded from the events the build writes to fd 3
+// (scripts/build/build-run.ts); null until this server has run one.
+let currentRun: BuildRun | null = null;
 
 /**
  * When the output on disk was last built, read from the orchestrator's own stage
@@ -107,20 +132,67 @@ const broadcastBuildStart = (): void => {
   broadcast(JSON.stringify({ type: "build_start" }));
 };
 
+/** The build's progress, to every page's build badge (quietly: it is sent per stage). */
+const broadcastRun = (): void => {
+  if (currentRun === null) return;
+  const data = JSON.stringify({ type: "build_run", run: currentRun });
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) client.send(data);
+  }
+};
+
+/** Fold the build's event stream (one JSON BuildEvent per line) into currentRun. */
+const followBuildEvents = (stream: Readable): void => {
+  createInterface({ input: stream }).on("line", (line) => {
+    if (currentRun === null) return;
+    let event: BuildEvent;
+    try {
+      event = JSON.parse(line) as BuildEvent;
+    } catch {
+      return; // not an event: ignore rather than lose the build
+    }
+    currentRun = applyBuildEvent(currentRun, event, Date.now());
+    broadcastRun();
+    // The pages are in place once publish ends: the page swaps in now, not after the checks and graphs that follow.
+    if (event.type === "end" && event.name === PAGES_READY_STAGE && event.outcome !== "failed") sendReload();
+  });
+};
+
+/** The stages already announced to the page in this run's reload, or null before one was sent. */
+let reloadSentFor: readonly string[] | null = null;
+
+const sendReload = (): void => {
+  const ran = currentRun === null ? [] : ranStages(currentRun);
+  reloadSentFor = ran;
+  // Which stages ran: the page swaps its content in place when only content
+  // was rebuilt (scripts/dev/live-update.ts), and reloads otherwise.
+  broadcast(JSON.stringify({ type: "reload", ran }));
+};
+
 const broadcastBuildDone = (): void => {
   buildStatus = "idle";
   lastBuildEpoch = Date.now();
   console.log(`[build] done at ${formatTimestamp()}`);
   broadcast(JSON.stringify({ type: "build_done", epoch: lastBuildEpoch }));
-  broadcast(JSON.stringify({ type: "reload" }));
+  // Reloaded already when publish ended: again only if a stage that changes
+  // what pages load ran after that (the swap could not have shown it).
+  const sent = reloadSentFor;
+  reloadSentFor = null;
+  if (sent === null) { sendReload(); reloadSentFor = null; return; }
+  const later = (currentRun === null ? [] : ranStages(currentRun)).filter((s) => !sent.includes(s));
+  if (later.some((s) => PAGE_ASSET_STAGES.has(s))) { sendReload(); reloadSentFor = null; }
 };
 
-// Each build runs in a FRESH subprocess (tsx scripts/build.ts) rather than
-// in-process. The on-disk cache still makes it incremental, but a new process
+// Each build runs in a FRESH subprocess (node --import tsx scripts/build.ts)
+// rather than in-process. The on-disk cache still makes it incremental, but a new process
 // always loads the current renderer/stage code — so editing build/renderer
 // source can never leave this long-running server rendering with a stale
 // in-memory module (which would poison the content-hash cache).
-const TSX_BIN = path.join(PROJECT_ROOT, "node_modules", ".bin", "tsx");
+//
+// `node --import tsx`, not the tsx binary: the binary re-launches Node with
+// only stdin/stdout/stderr, which would drop fd 3, where the build writes its
+// stage events (.upstream-issues/tsx-cli-drops-inherited-fds-2026-11-26.md).
+const BUILD_EVENTS_FD = 3;
 
 /**
  * Which stages a rebuild should run. `null` means the whole pipeline, which is
@@ -136,6 +208,38 @@ type StageFilter = readonly string[] | null;
 const mergeFilters = (a: StageFilter, b: StageFilter): StageFilter =>
   a === null || b === null ? null : [...new Set([...a, ...b])];
 
+/**
+ * Trees the server wrote itself (absolute path → the mtime it left), built at
+ * once rather than after the watcher's settle wait and debounce (0.5 s); the
+ * watcher's own event for that same write, arriving after, is then skipped.
+ */
+const ownWrites = new Map<string, number>();
+/** Set in host mode: start a build now for a write of the server's own. */
+let buildForOwnWrite: (() => void) | null = null;
+
+const wroteTree = (file: string): void => {
+  if (buildForOwnWrite === null) return;
+  try {
+    ownWrites.set(path.resolve(file), fs.statSync(file).mtimeMs);
+  } catch {
+    return;
+  }
+  buildForOwnWrite();
+};
+
+/** Whether the watcher's event for `file` is a write the server already built for. */
+const isOwnWrite = (file: string): boolean => {
+  const abs = path.resolve(file);
+  const mtime = ownWrites.get(abs);
+  if (mtime === undefined) return false;
+  ownWrites.delete(abs);
+  try {
+    return fs.statSync(abs).mtimeMs === mtime;
+  } catch {
+    return false;
+  }
+};
+
 const runBuild = (only: StageFilter = null): void => {
   if (buildInFlight) {
     queuedFilter = buildQueued ? mergeFilters(queuedFilter, only) : only;
@@ -143,6 +247,8 @@ const runBuild = (only: StageFilter = null): void => {
     return;
   }
   buildInFlight = true;
+  reloadSentFor = null;
+  currentRun = startRun(Date.now());
   broadcastBuildStart();
 
   let finished = false;
@@ -163,21 +269,28 @@ const runBuild = (only: StageFilter = null): void => {
   // Chrome over every published page, and a tree save changes pages, so it
   // would re-measure on each keystroke-to-disk. It is advisory and wanted
   // before a push, not in the live loop — `just build` still runs it.
-  const args =
-    only === null
-      ? ["scripts/build.ts", "--skip-manual"]
-      : ["scripts/build.ts", "--skip-manual", "--only", only.join(",")];
+  const args = [
+    "--import", "tsx", "scripts/build.ts", "--skip-manual", "--events-fd", String(BUILD_EVENTS_FD),
+    ...(only === null ? [] : ["--only", only.join(",")]),
+  ];
   if (only !== null) console.log(`[build] scoped rebuild: ${only.join(", ")}`);
-  const child = spawn(TSX_BIN, args, {
+  const child = spawn(process.execPath, args, {
     cwd: PROJECT_ROOT,
-    stdio: ["ignore", "inherit", "inherit"], // stream the build's own logs to our console
+    // The build's own logs stream to our console; fd 3 carries its events.
+    stdio: ["ignore", "inherit", "inherit", "pipe"],
   });
+  const events = child.stdio[BUILD_EVENTS_FD];
+  if (events instanceof Readable) followBuildEvents(events);
   child.on("error", (err) => {
     console.error(`[build] failed to spawn: ${err.message}`);
     finish();
   });
-  child.on("exit", (code) => {
+  // "close", not "exit": it comes after the event pipe is drained, so the last
+  // events (publish's end among them) are folded in before the run is closed.
+  child.on("close", (code) => {
     if (code !== 0) console.error(`[build] subprocess exited with code ${code}`);
+    if (currentRun !== null) currentRun = endRun(currentRun, Date.now(), code);
+    broadcastRun();
     finish();
   });
 };
@@ -194,83 +307,11 @@ const DEV_TOKEN = newDevToken();
 // regex literals like /\/notes\//, whose backslashes must survive verbatim.
 const DEV_SCRIPT = String.raw`<script>
 (function() {
-  if (!(location.hostname === "localhost" || location.hostname === "127.0.0.1")) return;
+  if (${JSON.stringify(["localhost", "127.0.0.1", ...(LAN_HOST === undefined ? [] : [LAN_HOST])])}.indexOf(location.hostname) === -1) return;
 
-  var STORAGE_KEY = "forester_build_status";
-  var saved = null;
-  try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null"); } catch(_) {}
-
-  var el = document.createElement("div");
-  el.id = "build-indicator";
-  // Painted from the site's own theme tokens, like the two dev toolbars: the
-  // old fixed dark wash (black at 20% with white text) was legible on the dark
-  // theme only, and turned into white-on-pale-grey the moment you switched.
-  // Only the state colours stay literal — amber and green read on both grounds.
-  el.style.cssText = "position:fixed;bottom:12px;right:12px;z-index:99999;padding:6px 12px;"
-    + "border-radius:6px;font:12px/1.4 system-ui,sans-serif;pointer-events:none;"
-    + "transition:opacity .3s,background .3s;display:flex;align-items:center;gap:6px;"
-    + "background:var(--bg-color,#fff);backdrop-filter:blur(4px);";
-
-  var dot = document.createElement("span");
-  dot.style.cssText = "width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0;";
-  var label = document.createElement("span");
-
-  el.appendChild(dot);
-  el.appendChild(label);
-  document.body.appendChild(el);
-
-  var style = document.createElement("style");
-  style.textContent = "@keyframes build-pulse{0%,100%{opacity:.4}50%{opacity:1}}";
-  document.head.appendChild(style);
-
-  var buildTime = null;
-  var tickTimer = null;
-
-  function fmtElapsed(ms) {
-    var s = Math.floor(ms / 1000);
-    if (s < 60) return s + "s";
-    var m = Math.floor(s / 60); s = s % 60;
-    if (m < 60) return m + "m " + (s < 10 ? "0" : "") + s + "s";
-    var h = Math.floor(m / 60); m = m % 60;
-    return h + "h " + (m < 10 ? "0" : "") + m + "m";
-  }
-
-  function renderBuilt() {
-    if (!buildTime) return;
-    var ago = fmtElapsed(Date.now() - buildTime);
-    label.innerHTML = "<span style='color:var(--muted-color,#6b7280)'>" + ago + " ago</span>"
-      + " <span style='color:#16a34a'>Built</span>";
-  }
-
-  function showBuilding() {
-    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
-    el.style.border = "1px solid rgba(202,138,4,0.55)";
-    dot.style.background = "#ca8a04";
-    dot.style.animation = "build-pulse 1s ease-in-out infinite";
-    label.innerHTML = "<span style='color:#ca8a04'>Building\u2026</span>";
-  }
-
-  function showBuilt(epoch) {
-    buildTime = epoch;
-    el.style.border = "1px solid rgba(22,163,74,0.45)";
-    dot.style.background = "#16a34a";
-    dot.style.animation = "none";
-    renderBuilt();
-    if (tickTimer) clearInterval(tickTimer);
-    tickTimer = setInterval(renderBuilt, 1000);
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ epoch: epoch })); } catch(_) {}
-  }
-
-  if (saved && saved.epoch) showBuilt(saved.epoch);
-  else {
-    el.style.border = "1px solid rgba(22,163,74,0.45)";
-    dot.style.background = "#16a34a";
-    dot.style.animation = "none";
-    label.innerHTML = "<span style='color:var(--muted-color,#6b7280)'>--</span>"
-      + " <span style='color:#16a34a'>Built</span>";
-  }
-
-  var wsUrl = "ws://${WS_HOST}:${WS_PORT}";
+  // The build badge is its own module (scripts/dev/build-status.ts); this
+  // script owns the socket and hands every message on as a DOM event.
+  var wsUrl = "ws://" + location.hostname + ":${WS_PORT}";
 
   // Reloading mid-edit is how the styling UI loses work: writing a style kicks
   // off the very build whose reload would then cancel the drag in progress and
@@ -282,18 +323,35 @@ const DEV_SCRIPT = String.raw`<script>
   var reloadPending = false;
 
   // NB: named to not collide with the styleUi script element below — one scope.
+  // Every dev module that can be mid-edit publishes a gate (window.__styleUi,
+  // window.__sourceEdit); the reload waits while any of them is busy.
   function getStyleUi() {
-    var ui = window.__styleUi;
-    return ui && typeof ui.busy === "function" ? ui : null;
+    var gates = [window.__styleUi, window.__sourceEdit].filter(function(g) {
+      return g && typeof g.busy === "function";
+    });
+    if (gates.length === 0) return null;
+    return {
+      busy: function() { return gates.some(function(g) { return g.busy(); }); },
+      notify: function(msg) { gates.forEach(function(g) { if (typeof g.notify === "function") g.notify(msg); }); },
+      flush: function() { gates.forEach(function(g) { if (typeof g.flush === "function") g.flush(); }); },
+    };
   }
 
   // Reloading is the point of this socket, so every failure path here must end
   // in a reload: the caller's catch swallows throws, which would otherwise turn
   // any bug in the gate into a silently dead hot reload.
-  function requestReload() {
+  // After a build: swap the content in place when only content was rebuilt
+  // (scripts/dev/live-update.ts), else, or when that fails, reload.
+  function applyBuild(ran) {
+    var live = window.__liveUpdate;
+    if (typeof live !== "function") { location.reload(); return; }
+    live(ran).then(function(ok) { if (!ok) location.reload(); }, function() { location.reload(); });
+  }
+
+  function requestReload(ran) {
     try {
       var ui = getStyleUi();
-      if (!ui || !ui.busy()) { location.reload(); return; }
+      if (!ui || !ui.busy()) { applyBuild(ran); return; }
       if (reloadPending) return;
       reloadPending = true;
       if (typeof ui.notify === "function") ui.notify("built — reloading once you pause");
@@ -305,7 +363,8 @@ const DEV_SCRIPT = String.raw`<script>
         if (cur && cur.busy() && waited < RELOAD_MAX_WAIT) return;
         clearInterval(timer);
         try { if (cur && typeof cur.flush === "function") cur.flush(); } catch(_) {}
-        location.reload();
+        reloadPending = false;
+        applyBuild(ran);
       }, RELOAD_POLL);
     } catch(_) {
       location.reload();
@@ -317,9 +376,8 @@ const DEV_SCRIPT = String.raw`<script>
     ws.onmessage = function(e) {
       try {
         var msg = JSON.parse(e.data);
-        if (msg.type === "build_start") { showBuilding(); return; }
-        if (msg.type === "build_done") { showBuilt(msg.epoch); return; }
-        if (msg.type === "reload") { requestReload(); return; }
+        window.dispatchEvent(new CustomEvent("forester:build", { detail: msg }));
+        if (msg.type === "reload") { requestReload(msg.ran); return; }
       } catch(_) {}
     };
     ws.onclose = function() { setTimeout(wsConnect, 2000); };
@@ -461,7 +519,8 @@ const DEV_SCRIPT = String.raw`<script>
   // and on loopback only, rather than published in source-map.json — nothing in
   // output/ should carry a path off this machine.
   window.__devRoot = "${PROJECT_ROOT}";
-  ["style-ui", "theme-ui"].forEach(function(name) {
+  // theme-ui is not in this list: injectDevScript puts it in <head> (see there).
+  ["style-ui", "source-edit", "build-status", "live-update"].forEach(function(name) {
     var s = document.createElement("script");
     s.src = "/__dev/" + name + ".js";
     document.body.appendChild(s);
@@ -484,21 +543,51 @@ const forbid = (res: ServerResponse, why: string): void => {
 // (defeats DNS rebinding, which would otherwise also expose the token embedded
 // in the pages), and every /__dev/* request must have no Origin or our own.
 app.use((req, res: ServerResponse, next) => {
-  if (!isAllowedHost(req.headers.host, PORT)) { forbid(res, "bad Host"); return; }
-  if ((req.url ?? "/").startsWith("/__dev/") && !isAllowedOrigin(req.headers.origin, PORT)) { forbid(res, "bad Origin"); return; }
+  if (!isAllowedHost(req.headers.host, PORT, LAN_HOST)) { forbid(res, "bad Host"); return; }
+  if ((req.url ?? "/").startsWith("/__dev/") && !isAllowedOrigin(req.headers.origin, PORT, LAN_HOST)) { forbid(res, "bad Origin"); return; }
+  if (isLoopback(req.socket.remoteAddress ?? undefined)) { next(); return; }
+  // From the LAN (LAN mode only): `?lan=<token>` once sets the cookie, then every request carries it.
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  const params = new URLSearchParams(query);
+  const presented = params.get("lan");
+  if (LAN_TOKEN !== null && presented !== null && isValidToken(presented, LAN_TOKEN)) {
+    params.delete("lan");
+    const rest = params.toString();
+    res.statusCode = 302;
+    res.setHeader("Set-Cookie", `${LAN_COOKIE}=${LAN_TOKEN}; Path=/; HttpOnly; SameSite=Lax`);
+    res.setHeader("Location", lanRedirectTarget(pathOnly, rest));
+    res.end();
+    return;
+  }
+  if (!isTrustedPeer(req)) { forbid(res, "open the LAN URL the dev server printed (with ?lan=)"); return; }
   next();
 });
+// /__dev/quiver/… — the vendored q.uiver editor (vendor/quiver, see its README),
+// loaded in an iframe by the in-page diagram editor (scripts/dev/source-edit/quiver.ts).
+// Its KaTeX/ directory is the notes' own katex package rather than a second copy.
+// Loopback-only, like every dev route; read-only files, so no token.
+const QUIVER_ROOT = path.join(PROJECT_ROOT, "vendor", "quiver", "src");
+const KATEX_DIST = path.join(PROJECT_ROOT, "node_modules", "katex", "dist");
+app.use("/__dev/quiver", (req, res: ServerResponse, next) => {
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  next();
+});
+app.use("/__dev/quiver/KaTeX", serveStatic(KATEX_DIST, { index: false }));
+app.use("/__dev/quiver", serveStatic(QUIVER_ROOT, { index: ["index.html"] }));
+
 // The socket only pushes build status, but a foreign page could still watch it,
 // so it gets the same Host / Origin checks as the HTTP side.
 const wss = new WebSocketServer({
   host: BIND_HOST,
   port: WS_PORT,
-  verifyClient: (info: { origin: string; req: IncomingMessage }) => isAllowedHost(info.req.headers.host, WS_PORT) && isAllowedOrigin(info.origin || undefined, PORT),
+  verifyClient: (info: { origin: string; req: IncomingMessage }) =>
+    isAllowedHost(info.req.headers.host, WS_PORT, LAN_HOST) && isAllowedOrigin(info.origin || undefined, PORT, LAN_HOST) && isTrustedPeer(info.req),
 });
 
 console.log(`Live reload WebSocket server on port ${WS_PORT}`);
 
 wss.on("connection", (ws) => {
+  if (currentRun !== null) ws.send(JSON.stringify({ type: "build_run", run: currentRun }));
   if (buildStatus === "building") {
     ws.send(JSON.stringify({ type: "build_start" }));
   } else if (lastBuildEpoch) {
@@ -510,12 +599,19 @@ wss.on("connection", (ws) => {
 // File watchers
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether a watched path is a dotfile (an editor's temporary `.x.tree.source-edit`,
+ * a `.DS_Store`). Only the file's own name counts: a dot directory above the
+ * forest (a checkout under `.scratch/` or `~/.cache/`) must not hide every file.
+ */
+const isDotfile = (filePath: string): boolean => path.basename(filePath).startsWith(".");
+
 if (SERVE_ONLY) {
   // Docker / serve-only mode: just watch output and debounce into a single reload
   console.log("[mode] serve-only (SERVE_ONLY=1)");
 
   const outputWatcher = chokidar.watch(ROOT, {
-    ignored: /(^|[/\\])\../,
+    ignored: isDotfile,
     persistent: true,
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 100 },
@@ -538,13 +634,19 @@ if (SERVE_ONLY) {
   let sourceDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const sourceWatcher = chokidar.watch(TREES_ROOT, {
-    ignored: /(^|[/\\])\../,
+    ignored: isDotfile,
     persistent: true,
     ignoreInitial: true,
     awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 100 },
   });
 
-  const onSourceChange = (): void => {
+  buildForOwnWrite = (): void => {
+    if (sourceDebounceTimer) { clearTimeout(sourceDebounceTimer); sourceDebounceTimer = null; }
+    runBuild();
+  };
+
+  const onSourceChange = (file: string): void => {
+    if (isOwnWrite(file)) { console.log(`[watch] built already: ${path.relative(PROJECT_ROOT, file)} (the server's own write)`); return; }
     // Debounce rapid saves (e.g. multiple tree files changed at once)
     if (sourceDebounceTimer) clearTimeout(sourceDebounceTimer);
     sourceDebounceTimer = setTimeout(() => {
@@ -555,6 +657,8 @@ if (SERVE_ONLY) {
 
   sourceWatcher.on("change", onSourceChange);
   sourceWatcher.on("add", onSourceChange);
+  // A deleted tree must leave the site too.
+  sourceWatcher.on("unlink", onSourceChange);
 
   // The theme is not under trees/, so a stylesheet save used to change nothing
   // at all: output/notes/style.css is written by the theme-sync stage, and
@@ -616,7 +720,15 @@ const toSafeRelativePath = (urlPath: string): string | null => {
   return normalized;
 };
 
-const injectDevScript = (html: string): string => {
+// The theme toolbar sets stored viewing options (content alignment) as an
+// attribute on <html> plus their CSS. Loaded from the end of <body> it would run
+// after first paint, so every page painted the default layout and then jumped.
+// As a blocking classic script in <head> it applies them before anything paints;
+// it defers its own panel to DOMContentLoaded.
+const THEME_UI_HEAD = `<script src="/__dev/theme-ui.js"></script>`;
+
+const injectDevScript = (rawHtml: string): string => {
+  const html = rawHtml.includes("</head>") ? rawHtml.replace("</head>", `${THEME_UI_HEAD}</head>`) : rawHtml;
   if (html.includes("</body>")) return html.replace("</body>", `${DEV_SCRIPT}</body>`);
   if (html.includes("</head>")) return html.replace("</head>", `${DEV_SCRIPT}</head>`);
   return `${html}${DEV_SCRIPT}`;
@@ -721,6 +833,11 @@ const sanitizeKeyPath = (name: string): string =>
 const isLoopback = (remote: string | undefined): boolean =>
   remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
 
+/** A request from this machine, or (in LAN mode) one carrying the LAN cookie. */
+const isTrustedPeer = (req: IncomingMessage): boolean =>
+  isLoopback(req.socket.remoteAddress ?? undefined)
+  || (LAN_TOKEN !== null && isValidToken(lanCookieOf(req.headers.cookie), LAN_TOKEN));
+
 // State-changing / launching routes also need the per-session token.
 const hasDevToken = (req: { headers: Record<string, string | string[] | undefined> }): boolean => {
   const value = req.headers[DEV_TOKEN_HEADER];
@@ -735,7 +852,7 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/attach") { next(); return; }
   if (req.method !== "POST") { res.statusCode = 405; res.end("Method Not Allowed"); return; }
-  if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
   if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const mime = (req.headers["content-type"] ?? "").split(";")[0]!.trim();
@@ -911,7 +1028,7 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/style") { next(); return; }
   if (req.method !== "POST") { res.statusCode = 405; res.end("Method Not Allowed"); return; }
-  if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
   if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
@@ -945,7 +1062,10 @@ app.use((req, res: ServerResponse, next) => {
       return;
     }
     const { action } = written;
-    if (action !== "noop") fs.writeFileSync(owner.abs, lines.join("\n"));
+    if (action !== "noop") {
+      fs.writeFileSync(owner.abs, lines.join("\n"));
+      wroteTree(owner.abs);
+    }
     console.log(`[style] ${action} style:${styleId} in ${owner.rel}${owner.viaSubtree ? ` (enclosing subtree ${tree})` : ""}`);
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ ok: true, action, id: styleId, file: owner.rel, viaSubtree: owner.viaSubtree }));
@@ -967,7 +1087,7 @@ app.use((req, res: ServerResponse, next) => {
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/open") { next(); return; }
-  if (!isLoopback(req.socket.remoteAddress ?? undefined)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
   if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
@@ -993,22 +1113,419 @@ app.use((req, res: ServerResponse, next) => {
   res.end();
 });
 
+// ---------------------------------------------------------------------------
+// Source spans: read and rewrite the author's text behind a rendered element.
+//
+// The compiler stamps every element and formula with the byte range of the
+// source that produced it (`data-src="trees/0008.tree:57-63"`, see
+// scripts/build/source-span.ts), so the page can name exactly what to change.
+//
+//   GET  /__dev/source?src=<span>        → { text }      the bytes as they are now
+//   POST /__dev/source-edit  { src, expected, replacement }
+//        → { src, edit }  the span after the write, and the edit in bytes so the
+//          page can shift its other spans in the file without a rebuild
+//        → 409 { reason, current } when the bytes no longer read `expected`
+//
+// Only `.tree` files under trees/ are reachable, resolved here (symlinks
+// included) rather than trusted from the page. The write is a splice, never a
+// whole-file overwrite from page state, and every one is journalled with its
+// old text in build/source-edits.jsonl, since much of trees/ is uncommitted.
+// Loopback-only, token-gated.
+// ---------------------------------------------------------------------------
+
+const SOURCE_EDIT_JOURNAL = path.join(PROJECT_ROOT, "build", "source-edits.jsonl");
+
+/** The real path of a span's file when it is an editable tree file, else null. */
+const resolveSpanFile = (span: SourceSpan): string | null => {
+  if (!isEditableSourceFile(span.file)) return null;
+  try {
+    const real = fs.realpathSync(path.join(PROJECT_ROOT, span.file));
+    return real.startsWith(fs.realpathSync(TREES_ROOT) + path.sep) ? real : null;
+  } catch {
+    return null;
+  }
+};
+
+const sendJson = (res: ServerResponse, status: number, body: unknown): void => {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(body));
+};
+
+const devGuard = (req: IncomingMessage, res: ServerResponse, method: string): boolean => {
+  if (req.method !== method) { res.statusCode = 405; res.end("Method Not Allowed"); return false; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return false; }
+  if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return false; }
+  return true;
+};
+
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/source") { next(); return; }
+  if (!devGuard(req, res, "GET")) return;
+  const span = parseSourceSpan(new URLSearchParams(query.replace(/^\?/, "")).get("src") ?? "");
+  const file = span === null ? null : resolveSpanFile(span);
+  if (span === null || file === null) { sendJson(res, 400, { reason: "not an editable source span" }); return; }
+  const source = fs.readFileSync(file);
+  if (span.end > source.length) { sendJson(res, 409, { reason: "out-of-range" }); return; }
+  sendJson(res, 200, { text: source.subarray(span.start, span.end).toString("utf-8") });
+});
+
+/** Read a JSON request body (at most `limit` bytes) and hand it on; answers 400/413 itself. */
+const readJsonBody = (req: IncomingMessage, res: ServerResponse, onBody: (body: unknown) => void, limit = 256 * 1024): void => {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  req.on("data", (c: Buffer) => {
+    total += c.length;
+    if (total > limit) { res.statusCode = 413; res.end("Payload too large"); req.destroy(); return; }
+    chunks.push(c);
+  });
+  req.on("error", () => { if (!res.writableEnded) { res.statusCode = 500; res.end("Request error"); } });
+  req.on("end", () => {
+    if (res.writableEnded) return;
+    let body: unknown;
+    try {
+      body = JSON.parse(Buffer.concat(chunks).toString("utf-8"));
+    } catch {
+      sendJson(res, 400, { reason: "body is not JSON" });
+      return;
+    }
+    onBody(body);
+  });
+};
+
+/**
+ * Replace bytes `span` of `file` (which must still read `expected`) with
+ * `replacement`, atomically, and journal the old text. Every dev editor
+ * writes through this.
+ */
+const writeSplice = (file: string, span: SourceSpan, expected: string, replacement: string): SpliceResult => {
+  const result = spliceSource(fs.readFileSync(file), span, expected, replacement);
+  if (!result.ok) return result;
+  // Write beside the file and rename over it, so a crash mid-write cannot
+  // leave a truncated tree. The temporary name does not end in .tree, so the
+  // trees/ watcher ignores it.
+  const temporary = path.join(path.dirname(file), `.${path.basename(file)}.source-edit`);
+  fs.writeFileSync(temporary, result.source);
+  fs.renameSync(temporary, file);
+  wroteTree(file);
+  fs.mkdirSync(path.dirname(SOURCE_EDIT_JOURNAL), { recursive: true });
+  fs.appendFileSync(SOURCE_EDIT_JOURNAL, `${JSON.stringify({
+    at: new Date().toISOString(), src: formatSourceSpan(span), old: expected, new: replacement,
+  })}\n`);
+  return result;
+};
+
+interface SourceEditRequest {
+  readonly src: string;
+  readonly expected: string;
+  readonly replacement: string;
+}
+
+const isSourceEditRequest = (value: unknown): value is SourceEditRequest => {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return typeof record["src"] === "string"
+    && typeof record["expected"] === "string"
+    && typeof record["replacement"] === "string";
+};
+
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/source-edit") { next(); return; }
+  if (!devGuard(req, res, "POST")) return;
+
+  readJsonBody(req, res, (body) => {
+    if (!isSourceEditRequest(body)) { sendJson(res, 400, { reason: "expected { src, expected, replacement }" }); return; }
+    const span = parseSourceSpan(body.src);
+    const file = span === null ? null : resolveSpanFile(span);
+    if (span === null || file === null) { sendJson(res, 400, { reason: "not an editable source span" }); return; }
+    const result = writeSplice(file, span, body.expected, body.replacement);
+    if (!result.ok) { sendJson(res, 409, result); return; }
+    const after = { file: span.file, start: result.edit.start, end: result.edit.newEnd };
+    console.log(`[source-edit] ${body.src} → ${formatSourceSpan(after)}`);
+    sendJson(res, 200, { src: formatSourceSpan(after), edit: result.edit });
+  });
+});
+
+// GET /__dev/build-status — what the build badge draws when a page loads: the
+// latest run's stages (null before this server's first build), whether a build
+// is running, and when the last one finished (from output/ before then).
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/build-status") { next(); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  sendJson(res, 200, { run: currentRun, building: buildStatus === "building", lastBuildEpoch });
+});
+
+// GET /__dev/math-macros.json — the forest's math macros as a MathLive macro
+// table (scripts/build/editor-macros.ts), read fresh so a new \def shows up
+// without a restart. Every trees/*macros.tree file, base-macros last so it wins.
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/math-macros.json") { next(); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
+  sendJson(res, 200, forestEditorMacros(TREES_ROOT));
+});
+
+// The AST view (TASK-1.2.1): the rendered tree beside the editor's syntax tree
+// of its source. GET /__dev/ast/?tree=<id> is the page, /__dev/ast-view.{js,css}
+// its Svelte bundle (scripts/dev/ast-view/, built on request), and
+// GET /__dev/ast.json?tree=<id> the tree (scripts/build/prose/view.ts).
+const TREE_ID_RE = /^[\w-]+$/;
+
+/**
+ * The tree file a request names, relative to the forest root: `file=trees/…tree`
+ * (as a page's data-src spans name it), or `tree=<address>`; null when there is
+ * no such file inside trees/.
+ */
+const requestFile = (query: string): string | null => {
+  const params = new URLSearchParams(query.replace(/^\?/, ""));
+  const file = params.get("file");
+  if (file !== null) return resolveSpanFile({ file, start: 0, end: 0 }) === null ? null : file;
+  return treeFile(params.get("tree") ?? "");
+};
+
+/** A tree address as its file, relative to the forest root; null when no file has that name. */
+const treeFile = (id: string): string | null => {
+  if (!TREE_ID_RE.test(id)) return null;
+  for (const dir of ["trees", "trees/references"]) {
+    const file = `${dir}/${id}.tree`;
+    if (fs.existsSync(path.join(PROJECT_ROOT, file))) return file;
+  }
+  return null;
+};
+
+/**
+ * Move a node through the AST editor and write it; answers with the new view
+ * (200), or why not: 409 when the file changed since the view was built, 422
+ * when the schema forbids the move.
+ */
+/** Write a planned splice to `file`; the status and payload to answer with (the fresh view on success). */
+const writePlan = async (file: string, plan: MovePlan, what: string): Promise<[number, Record<string, unknown>]> => {
+  if (plan.kind === "stale") return [409, { stale: true, reason: "the file changed since this view was loaded", view: await loadView(PROJECT_ROOT, file) }];
+  if (plan.kind === "refused") return [422, { reason: plan.reason }];
+  if (plan.kind === "write") {
+    const written = writeSplice(path.join(PROJECT_ROOT, file), { file, start: plan.start, end: plan.end }, plan.expected, plan.replacement);
+    if (!written.ok) return [409, { reason: `write refused: ${written.reason}` }];
+    console.log(`[ast] ${file} ${what}`);
+  }
+  return [200, { view: await loadView(PROJECT_ROOT, file), written: plan.kind === "write" }];
+};
+
+/** What a move would write, without writing it: the file now and after, for a page's diff preview. */
+const previewMove = async (file: string, request: MoveRequest): Promise<[number, unknown]> => {
+  const { plan } = await planMove(PROJECT_ROOT, file, request);
+  if (plan.kind === "stale") return [409, { stale: true, reason: "the file changed since this view was loaded" }];
+  if (plan.kind === "refused") return [422, { reason: plan.reason }];
+  const bytes = fs.readFileSync(path.join(PROJECT_ROOT, file));
+  const before = bytes.toString("utf8");
+  const after = plan.kind === "write"
+    ? Buffer.concat([bytes.subarray(0, plan.start), Buffer.from(plan.replacement, "utf8"), bytes.subarray(plan.end)]).toString("utf8")
+    : before;
+  return [200, { before, after }];
+};
+
+const moveAndReload = async (file: string, request: MoveRequest & { readonly dryRun?: unknown }): Promise<[number, unknown]> => {
+  try {
+    if (request.dryRun === true) return await previewMove(file, request);
+    const { plan, moved } = await planMove(PROJECT_ROOT, file, request);
+    const [status, payload] = await writePlan(file, plan, `move ${request.id} → ${request.targetId}[${request.index}]`);
+    // Where the node went, so a page can pick it up again after the reload.
+    const view = payload["view"] as ViewFile | undefined;
+    const movedId = status === 200 && moved !== null && view !== undefined ? nodeWithin(view, moved)?.id ?? null : null;
+    return [status, status === 200 ? { ...payload, movedId } : payload];
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+const insertAndReload = async (file: string, request: InsertRequest): Promise<[number, unknown]> => {
+  try {
+    const { plan, focus } = await planInsert(PROJECT_ROOT, file, request);
+    const [status, payload] = await writePlan(file, plan, `insert \\${request.name} from ${request.id}`);
+    return [status, status === 200 ? { ...payload, focus } : payload];
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+/** Delete a node; the answer carries the splice that undoes it, against the file now written. */
+const removeAndReload = async (file: string, request: { readonly digest: string; readonly id: string }): Promise<[number, unknown]> => {
+  try {
+    const { plan, undo } = await planRemove(PROJECT_ROOT, file, request);
+    const [status, payload] = await writePlan(file, plan, `remove ${request.id}`);
+    const view = payload["view"] as ViewFile | undefined;
+    return [status, status === 200 && view !== undefined && undo !== null ? { ...payload, undo: { ...undo, digest: view.digest } } : payload];
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+const fieldAndReload = async (file: string, request: FieldRequest): Promise<[number, unknown]> => {
+  try {
+    return await writePlan(file, await planField(PROJECT_ROOT, file, request), `set ${request.field} of ${request.id}`);
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+const spliceAndReload = async (file: string, request: SpliceRequest): Promise<[number, unknown]> => {
+  try {
+    return await writePlan(file, await planSplice(PROJECT_ROOT, file, request), `splice ${request.start}-${request.end}`);
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+
+const astViewShell = (): string => `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AST view</title>
+  <link rel="icon" type="image/svg+xml" href="/${SITE}/notes-icon.svg">
+  ${toHtml(themeBootstrap())}
+  <link rel="stylesheet" href="/${SITE}/style.css">
+  <link rel="stylesheet" href="/__dev/ast-view.css">
+  <script>window.__devToken = ${JSON.stringify(DEV_TOKEN)}; window.__devSite = ${JSON.stringify(SITE)};</script>
+</head>
+<body>
+  <div id="ast-root"></div>
+  <script type="module" src="/__dev/ast-view.js"></script>
+</body>
+</html>
+`;
+
+const reasonOf = (error: unknown): { reason: string } => ({ reason: error instanceof Error ? error.message : String(error) });
+
+type AstRoute = (req: IncomingMessage, res: ServerResponse, file: string) => void;
+
+/** The JSON routes over a tree file's AST: method, and what to do with a request that passed the guard. */
+const AST_ROUTES: ReadonlyMap<string, readonly [string, AstRoute]> = new Map<string, readonly [string, AstRoute]>([
+  ["/__dev/ast.json", ["GET", (_req, res, file) => {
+    loadView(PROJECT_ROOT, file).then((view) => sendJson(res, 200, view)).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  }]],
+  ["/__dev/ast-targets", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isTargetsRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id }" }); return; }
+    legalTargets(PROJECT_ROOT, file, body.digest, body.id)
+      .then((targets) => (targets === "stale"
+        ? sendJson(res, 409, { reason: "the file changed since this page was built" })
+        : sendJson(res, 200, { targets })))
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  })]],
+  ["/__dev/ast-insertions", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isTargetsRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id }" }); return; }
+    legalInsertions(PROJECT_ROOT, file, body.digest, body.id, (body as { sides?: unknown }).sides === "all")
+      .then((insertions) => (insertions === "stale"
+        ? sendJson(res, 409, { reason: "the file changed since this page was built" })
+        : sendJson(res, 200, { insertions })))
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  })]],
+  ["/__dev/ast-insert", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isInsertRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, name }" }); return; }
+    void insertAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  ["/__dev/ast-move", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isMoveRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, targetId, index }" }); return; }
+    void moveAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  ["/__dev/ast-remove", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isTargetsRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id }" }); return; }
+    void removeAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  // A section's title and taxon as written: { id } → { digest, fields, file } (the file, for a tree named by address).
+  ["/__dev/frontmatter", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    const { id, digest } = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+    if (typeof id !== "string" || (digest !== undefined && typeof digest !== "string")) { sendJson(res, 400, { reason: "expected { id, digest? }" }); return; }
+    readFrontmatter(PROJECT_ROOT, file, id, digest)
+      .then((found) => {
+        if (found === "stale") sendJson(res, 409, { reason: "the file changed since this page was built" });
+        else if (found === null) sendJson(res, 422, { reason: `${id} is not a section with frontmatter` });
+        else sendJson(res, 200, { ...found, file });
+      })
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  })]],
+  ["/__dev/frontmatter-set", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isFieldRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, field: title|taxon, value }" }); return; }
+    void fieldAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  ["/__dev/ast-splice", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isSpliceRequest(body)) { sendJson(res, 400, { reason: "expected { digest, start, end, expected, replacement }" }); return; }
+    void spliceAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+]);
+
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  const route = AST_ROUTES.get(pathOnly);
+  if (route === undefined) { next(); return; }
+  const [method, handle] = route;
+  if (!devGuard(req, res, method)) return;
+  const file = requestFile(query);
+  if (file === null) { sendJson(res, 404, { reason: "no tree file with that address" }); return; }
+  handle(req, res, file);
+});
+
+// GET /__dev/taxa — the taxa a section may take, most used first (scripts/build/taxa.ts).
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/taxa") { next(); return; }
+  if (!devGuard(req, res, "GET")) return;
+  forestTaxa(PROJECT_ROOT).then((taxa) => sendJson(res, 200, { taxa })).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+});
+
+// The AST view's page and its bundle.
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  const asset = pathOnly === "/__dev/ast-view.js" ? "js" : (pathOnly === "/__dev/ast-view.css" ? "css" : null);
+  if (pathOnly !== "/__dev/ast/" && pathOnly !== "/__dev/ast" && asset === null) { next(); return; }
+  if (!isTrustedPeer(req)) { res.statusCode = 404; res.end("Not found"); return; }
+  if (asset === null) {
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.end(astViewShell());
+    return;
+  }
+  viewBundle()
+    .then((bundle) => {
+      res.setHeader("Content-Type", asset === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8");
+      res.end(bundle[asset]);
+    })
+    .catch((error: unknown) => {
+      res.statusCode = 500;
+      res.end(`/* AST view bundle failed: ${reasonOf(error).reason} */`);
+    });
+});
+
 // Serve the dev-only browser modules (localhost; never part of published output).
 // Each is authored in strict TS under scripts/dev/ and type-stripped on the fly by
 // esbuild so the browser gets plain JS. The name is matched against an allowlist
 // rather than joined into a path, so this route can never read outside the set.
-const DEV_MODULES: ReadonlySet<string> = new Set(["style-ui", "theme-ui"]);
+const DEV_MODULES: ReadonlySet<string> = new Set(["style-ui", "theme-ui", "source-edit", "build-status", "live-update"]);
 const DEV_MODULE_RE = /^\/__dev\/([a-z\d-]+)\.js$/;
+
+// Every module is bundled, not only type-stripped: they share code
+// (scripts/dev/icons.ts, MathLive, scripts/build/source-span.ts), and a
+// stripped module that imports anything fails in the browser as a classic
+// script ("Cannot use import statement outside a module").
+const compileDevModule = async (modulePath: string): Promise<string> => {
+  const result = await esbuild.build({
+    entryPoints: [modulePath], bundle: true, write: false, format: "iife", target: "es2020", logLevel: "silent",
+  });
+  return result.outputFiles[0]?.text ?? "";
+};
+
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
   const name = DEV_MODULE_RE.exec(pathOnly)?.[1];
   if (name === undefined || !DEV_MODULES.has(name)) { next(); return; }
   const modulePath = path.join(PROJECT_ROOT, "scripts", "dev", `${name}.ts`);
-  if (!isLoopback(req.socket.remoteAddress ?? undefined) || !fs.existsSync(modulePath)) {
+  if (!isTrustedPeer(req) || !fs.existsSync(modulePath)) {
     res.statusCode = 404; res.end("Not found"); return;
   }
-  esbuild.transform(fs.readFileSync(modulePath, "utf8"), { loader: "ts", target: "es2019" })
-    .then(({ code }) => {
+  compileDevModule(modulePath)
+    .then((code) => {
       res.setHeader("Content-Type", "text/javascript; charset=utf-8");
       res.end(code);
     })
@@ -1018,10 +1535,18 @@ app.use((req, res: ServerResponse, next) => {
     });
 });
 
+// /__dev/symbol-arena/ — each snippet drawn as LaTeX, KaTeX and in the rule
+// editor, side by side (scripts/symbol-arena/, generated by `just symbol-arena`).
+const arenaOptions = { root: PROJECT_ROOT, trusted: isTrustedPeer, compile: compileDevModule };
+app.use((req, res: ServerResponse, next) => {
+  void handleArena(arenaOptions, req, res).then((handled) => { if (!handled) next(); });
+});
+
 app.use(serveStatic(ROOT));
 
 const server = app.listen(PORT, BIND_HOST, () => {
   console.log(`Server running at http://${BIND_HOST}:${PORT}/${SITE}/`);
+  if (LAN_HOST !== undefined && LAN_TOKEN !== null) console.log(`LAN: open http://${LAN_HOST}:${PORT}/${SITE}/?lan=${LAN_TOKEN} once on the device`);
   console.log(`Serving files from: ${ROOT}`);
   if (!RAW_SITE_SEGMENT) {
     console.warn(

@@ -417,6 +417,8 @@ async function write(ctx: StageContext, report_: MathLayoutReport): Promise<void
 
 export const mathLayout: Stage<"math-layout"> = {
   name: "math-layout",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   dependsOn: ["publish"],
   inputs: [PAGES, TREES, ...CODE_DEPS],
   outputs: [OUT_REL],

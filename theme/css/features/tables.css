@@ -93,9 +93,11 @@ td.macro-body {
   margin: 0 auto;
 }
 
-/* A text column keeps a readable width: without a floor, a table too wide for
-   the column squeezes its labels down to one word per line. */
-.data-table td:not([data-align]) {
+/* A cell long enough to wrap keeps a readable width: without a floor, a table
+   too wide for the column squeezes its text down to one word per line. The
+   renderer marks those cells (render/content.ts, markWrappingCells); a short
+   cell (a tick, a number, a name) keeps its natural width. */
+.data-table td[data-wrap="text"] {
   min-inline-size: 12rem;
 }
 

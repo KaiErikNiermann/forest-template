@@ -66,6 +66,8 @@ export interface SourceMap {
 
 export const sourceMap: Stage<"source-map"> = {
   name: "source-map",
+  // Not needed to show a page: after the page stages (types.ts, Stage.background).
+  background: true,
   // Ordered after forester so output/notes/ exists and has been normalised;
   // nothing in the map actually comes from forester's output.
   dependsOn: ["forester"],

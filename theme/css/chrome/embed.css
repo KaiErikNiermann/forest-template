@@ -1,0 +1,32 @@
+/*
+ * A tree page opened with `?embed`, as the flow board's tree nodes show it. The
+ * head bootstrap (scripts/build/render/shell.ts) sets `data-embed` on the root
+ * before first paint, so the page shows only its article: no page controls, no
+ * Home header, no table of contents (in-flow or floating), no backmatter, and
+ * no command palette of its own (the board has one).
+ */
+
+:root[data-embed] :is(
+  .page-controls,
+  body > header,
+  #grid-wrapper > nav,
+  #grid-wrapper > article > footer,
+  .toc-float-handle,
+  .toc-float,
+  ninja-keys
+) {
+  display: none;
+}
+
+/* The article fills the node; the node, not the page, sets the width. */
+:root[data-embed] body {
+  margin: var(--embed-inset);
+}
+
+:root[data-embed] #grid-wrapper {
+  display: block;
+}
+
+:root[data-embed] #grid-wrapper > article {
+  max-inline-size: none;
+}

@@ -1,3 +1,7 @@
+import type { BuildEvent } from "./build-run";
+
+export type { BuildEvent } from "./build-run";
+
 /**
  * Core types for the static-site build orchestrator.
  *
@@ -23,6 +27,7 @@ export type StageName =
   | "graph-vendor"
   | "graph-data"
   | "graph-page"
+  | "flow-page"
   | "d3-figures"
   | "extra-languages"
   | "notation-registry"
@@ -44,6 +49,7 @@ export const ALL_STAGE_NAMES: readonly StageName[] = [
   "graph-vendor",
   "graph-data",
   "graph-page",
+  "flow-page",
   "d3-figures",
   "extra-languages",
   "notation-registry",
@@ -67,6 +73,14 @@ export type Stage<N extends StageName = StageName> = Readonly<{
    * cost is paid per rebuild but the answer is only wanted before a push.
    */
   manualOnly?: boolean;
+  /**
+   * Not needed to show a page (the graph and flow pages, the source map, the
+   * notation registry, checks): started only once every other stage is final,
+   * so after an edit the pages are published first and these do not share the
+   * build's thread with the page stages. The dev server swaps the page in when
+   * publish ends (server.ts), so they no longer delay it.
+   */
+  background?: boolean;
 }>;
 
 export type ExecOpts = Readonly<{
@@ -87,7 +101,10 @@ export type StageContext = Readonly<{
   root: string;
   stageName: StageName;
   logger: Logger;
+  /** Run an external tool; its wall time is reported as a part of the stage (the build status panel shows it). */
   exec: (cmd: string, args: readonly string[], opts?: ExecOpts) => Promise<void>;
+  /** Time a step of the stage's own work, reported as a part of the stage. */
+  time: <T>(label: string, step: () => Promise<T>) => Promise<T>;
   fs: Readonly<{
     glob: (patterns: readonly string[]) => Promise<readonly string[]>;
     copy: (src: string, dst: string) => Promise<void>;
@@ -137,8 +154,11 @@ export type RunOptions = Readonly<{
   skipManual?: boolean;
   verbose?: boolean;
   onProgress?: (outcome: StageOutcome) => void;
+  /** Every step of the run as it happens, for a live view (the dev server's build badge). */
+  onEvent?: (event: BuildEvent) => void;
   onWatchTick?: (eventsFlushed: number) => void;
 }>;
+
 
 export type RunResult = Readonly<{
   outcomes: readonly StageOutcome[];

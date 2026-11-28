@@ -3,6 +3,18 @@
  * so the child's horizontal scrollbar stays inside the border.
  */
 
+/* KaTeX puts a visually hidden MathML copy of every formula in an absolutely
+   positioned `.katex-mathml` (1px, clipped). With no positioned ancestor its
+   containing block is the page, so it escapes every scroll box above it:
+   `section.block` is one (reset.css gives `section` `overflow-y: hidden`, which
+   makes `overflow-x` compute to `auto`), and a formula or table wider than the
+   column scrolls inside it, but the copy kept its static position past the
+   column's edge and widened the page itself. Making `.katex` the containing
+   block keeps the copy where its formula is, so the nearest scroll box clips it. */
+.katex {
+  position: relative;
+}
+
 /* Display math (`##{…}`). The element to style is `.katex-display` itself:
    katex/auto-render wraps it in a classless `display: inline` span that paints
    nothing, so this is the block box and it already spans the content column —

@@ -1,7 +1,10 @@
 // Flat ESLint config — lints the first-party TypeScript we own:
 //   scripts/**            (the Node build pipeline)
 //   theme/dev/javascript-source/**  (in-page browser modules)
+//   theme/flow/**         (the /notes/flow/ board's entry; its .svelte files go
+//                         through svelte-check instead)
 //   server.ts             (the dev server)
+//   e2e/**                (the browser tests of the dev editors)
 // plus the stylesheet sources under theme/css/ (see the CSS block at the end).
 // Generated output (output/, build/, theme/forester.js, .tmp), vendored code
 // (lean/, highlight/, figures/), and plain JS/config files are NOT linted.
@@ -17,7 +20,13 @@ import unicorn from "eslint-plugin-unicorn";
 import security from "eslint-plugin-security";
 import globals from "globals";
 
-const OWNED = ["scripts/**/*.ts", "theme/dev/javascript-source/**/*.ts", "server.ts"];
+const OWNED = [
+  "scripts/**/*.ts",
+  "theme/dev/javascript-source/**/*.ts",
+  "theme/flow/**/*.ts",
+  "server.ts",
+  "e2e/**/*.ts",
+];
 
 export default tseslint.config(
   {
@@ -26,6 +35,7 @@ export default tseslint.config(
       "build/**",
       "node_modules/**",
       "**/.tmp/**",
+      "**/.scratch/**", // gitignored scratch space: cloned repos bring their own eslint configs
       "**/*.d.ts",
       "lean/**",
       "highlight/**",
@@ -101,9 +111,17 @@ export default tseslint.config(
     ignores: ["scripts/dev/**"],
     languageOptions: { globals: globals.node },
   },
+  // The browser tests run in Node and hand functions to the page, so both sets.
+  {
+    files: ["e2e/**/*.ts"],
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    // locator.getAttribute is Playwright's API, not the DOM's: the autofix to
+    // .dataset breaks it.
+    rules: { "unicorn/prefer-dom-node-dataset": "off" },
+  },
   // Browser globals for the in-page modules.
   {
-    files: ["theme/dev/javascript-source/**/*.ts", "scripts/dev/**/*.ts"],
+    files: ["theme/dev/javascript-source/**/*.ts", "theme/flow/**/*.ts", "scripts/dev/**/*.ts"],
     languageOptions: { globals: globals.browser },
   },
   // ---------------------------------------------------------------------------
@@ -128,6 +146,11 @@ export default tseslint.config(
             // in stages/bundle-css.ts, so the source is correct unprefixed and a
             // hand-written prefix would only trip stylelint's no-vendor-prefix.
             "user-select",
+          ],
+          allowMediaConditions: [
+            // An opt-out only (chrome/toc-float.css): where it is unknown the
+            // query is false and the frosted glass stays on, which is correct.
+            "prefers-reduced-transparency",
           ],
           allowSelectors: [
             // ::marker only carries colour here; without it the marker keeps the

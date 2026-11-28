@@ -27,7 +27,11 @@ import { positionPopover } from "./popover";
 /** The preview currently under the pointer, if any — the one scroll must track. */
 let open: HTMLElement | null = null;
 
+/** Notes that already carry their listeners; content swaps re-run the hydration. */
+const wired = new WeakSet<HTMLElement>();
+
 const place = (note: HTMLElement): void => {
+  if (!note.isConnected) return;
   const preview = note.querySelector<HTMLElement>(".footnote-preview");
   if (!preview) return;
   open = note;
@@ -36,14 +40,21 @@ const place = (note: HTMLElement): void => {
   positionPopover(note.getBoundingClientRect(), preview);
 };
 
-export const initFootnotes = (): void => {
-  for (const note of document.querySelectorAll<HTMLElement>(".footnote")) {
+/** Give every footnote under `root` its preview listeners, once per note. */
+export const hydrateFootnotes = (root: Element): void => {
+  if (open && !open.isConnected) open = null;
+  for (const note of root.querySelectorAll<HTMLElement>(".footnote")) {
+    if (wired.has(note)) continue;
+    wired.add(note);
     note.addEventListener("mouseenter", () => { place(note); });
     note.addEventListener("focusin", () => { place(note); });
     note.addEventListener("mouseleave", () => { if (open === note) open = null; });
     note.addEventListener("focusout", () => { if (open === note) open = null; });
   }
+};
 
+/** The document and window listeners; call once per page. */
+export const setupFootnotes = (): void => {
   // Capture, because the scroll that moves a footnote may be an inner scroller
   // (a wide table, a code block) whose scroll event never reaches the document
   // in the bubble phase. Passive: this only reads and repositions.
