@@ -1,0 +1,27 @@
+--- a/src/ui.mjs
++++ b/src/ui.mjs
+@@ -8216,6 +8216,8 @@
+     const body = new DOM.Element(document.body);
+     const ui = new UI(body);
+     ui.initialise();
++    // Patched: an embedding page on the same origin reaches the editor through this.
++    window.quiver_ui = ui;
+ 
+     const load_quiver_from_query_string = () => {
+         const query_data = url_parameters();
+@@ -8318,11 +8320,14 @@
+     };
+ 
+     // Immediately load the KaTeX library as an ES6 module (regardless of the current renderer).
+-    KaTeX = import("/KaTeX/katex.mjs").then((module) => {
++    // Patched: relative, so quiver can be served below the site root.
++    KaTeX = import("./KaTeX/katex.mjs").then((module) => {
+         // KaTeX is fast enough to be worth waiting for, but not
+         // immediately available. In this case, we delay loading
+         // the quiver until the library has loaded.
+         load_quiver_from_query_string();
++        // Patched: tell an embedding page that the diagram has loaded.
++        window.quiver_loaded = true;
+         return module.default;
+     }).catch(() => {
+         // Handle KaTeX not loading (somewhat) gracefully.

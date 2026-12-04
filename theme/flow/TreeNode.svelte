@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ExternalLink, X } from "@lucide/svelte";
   import { Handle, NodeResizer, Position, useSvelteFlow, type NodeProps } from "@xyflow/svelte";
+  import { onMount } from "svelte";
   import { getBoard, type TreeFlowNode } from "./board";
 
   const { id, data, selected }: NodeProps<TreeFlowNode> = $props();
@@ -40,10 +41,63 @@
   const onload = (event: Event): void => {
     const frame = event.currentTarget;
     if (!(frame instanceof HTMLIFrameElement)) return;
+    if (scrollTop > 0) frame.contentWindow?.scrollTo(0, scrollTop);
     frame.contentDocument?.addEventListener("click", (e) => {
+      // A click in a node's page chooses the node, as one on its bar does.
+      board.selectTree(data.uri);
       routeClick(frame, e);
     });
   };
+
+  /**
+   * A page far off screen is not kept alive: once its node has been outside
+   * the viewport (plus `NEAR`) for this long (ms), its iframe is removed, and
+   * the page loads again, at the scroll position it had, when the node comes
+   * back. The wait stops a pan that grazes the edge from reloading the page;
+   * the placeholder holds the node's size meanwhile, so nothing around it moves.
+   */
+  const UNLOAD_AFTER = 1500;
+  /** The page loads this far (px) before the node is in view, so a pan rarely shows the placeholder. */
+  const NEAR = 200;
+
+  let node = $state<HTMLElement>();
+  let frame = $state<HTMLIFrameElement>();
+  let live = $state(true);
+  let scrollTop = 0;
+  let unloadTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const unload = (): void => {
+    // Same-origin, so the page's scroll position can be read; a failed read keeps the top.
+    try {
+      scrollTop = frame?.contentWindow?.scrollY ?? 0;
+    } catch {
+      scrollTop = 0;
+    }
+    live = false;
+  };
+
+  const track = (inView: boolean): void => {
+    clearTimeout(unloadTimer);
+    unloadTimer = undefined;
+    if (inView) live = true;
+    else if (live) unloadTimer = setTimeout(unload, UNLOAD_AFTER);
+  };
+
+  onMount(() => {
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (records) => {
+        const last = records.at(-1);
+        if (last) track(last.isIntersecting);
+      },
+      { rootMargin: `${String(NEAR)}px` },
+    );
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      clearTimeout(unloadTimer);
+    };
+  });
 
   const close = (): void => {
     void flow.deleteElements({ nodes: [{ id }] });
@@ -65,7 +119,7 @@
   <Handle id={side} type="source" {position} />
 {/each}
 
-<div class="tree-node" class:selected>
+<div class="tree-node" class:selected bind:this={node} data-page={live ? "loaded" : "unloaded"}>
   <div class="tree-node__bar">
     <span class="tree-node__title" title={data.label}>{data.label}</span>
     <a class="tree-node__action nodrag" href={data.route} target="_blank" rel="noopener" aria-label="Open the page" title="Open the page">
@@ -77,7 +131,11 @@
   </div>
   <!-- nodrag/nowheel: inside the page, the pointer scrolls and selects text
        rather than moving or zooming the board. -->
-  <iframe class="tree-node__page nodrag nowheel" src={`${data.route}?embed`} title={data.label} {onload}></iframe>
+  {#if live}
+    <iframe class="tree-node__page nodrag nowheel" src={`${data.route}?embed`} title={data.label} bind:this={frame} {onload}></iframe>
+  {:else}
+    <div class="tree-node__page tree-node__page--unloaded" aria-hidden="true"></div>
+  {/if}
 </div>
 
 <style>
@@ -148,5 +206,10 @@
     inline-size: 100%;
     border: 0;
     background: var(--bg-color);
+  }
+
+  /* Stands in for an unloaded page: same box, so the node keeps its size. */
+  .tree-node__page--unloaded {
+    background: var(--surface-color);
   }
 </style>

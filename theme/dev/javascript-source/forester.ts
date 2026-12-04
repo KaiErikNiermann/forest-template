@@ -1,10 +1,13 @@
-import "ninja-keys";
+import "@appulsauce/ninja-keys";
 import "katex";
 import { initMarginComments, teardownMarginComments } from "./margin-comments";
 import { refreshTocFloat, setupTocFloat } from "./toc-float";
 import { matchByMarkup } from "./figure-carry";
 import { entryLabel, isTopTree, type ForestEntry } from "./forest-entry";
 import { refreshTocCurrent, setupTocCurrent } from "./toc-current";
+import { refreshTocExpand, setupTocExpand } from "./toc-expand";
+import { setupBreadcrumbPath } from "./breadcrumb-path";
+import { restoreOpen, snapshotOpen } from "./details-state";
 import { hydrateFootnotes, setupFootnotes } from "./footnotes";
 
 import autoRenderMath from "katex/contrib/auto-render";
@@ -16,10 +19,12 @@ import python from "highlight.js/lib/languages/python";
 import bash from "highlight.js/lib/languages/bash";
 import json from "highlight.js/lib/languages/json";
 import xml from "highlight.js/lib/languages/xml";
+import { HLJS_LANGUAGE_NAMES, type HljsLanguageName } from "./code-languages";
 import { highlightLean, LEAN_LANGUAGES } from "./lean-highlight";
 import { hidePopover, showPopover } from "./popover";
 import { initNotation, resetNotationRegistry } from "./notation";
 import { initSourceLinks } from "./source-links";
+import { initTwoslash } from "./twoslash";
 import {
   KATEX_MACROS,
   MATH_DELIMITERS,
@@ -40,29 +45,29 @@ interface NinjaActionItem {
   handler: () => void;
 }
 
-// The <ninja-keys> custom element (from the "ninja-keys" package); we only assign
+// The <ninja-keys> custom element (from the "@appulsauce/ninja-keys" package); we only assign
 // its `data`.
 interface NinjaKeysElement extends HTMLElement {
   data: NinjaActionItem[];
 }
 
-const REGISTERED_LANGS: LanguageRegistration[] = [
-  ["javascript", javascript],
-  ["js", javascript],
-  ["typescript", typescript],
-  ["ts", typescript],
-  ["python", python],
-  ["py", python],
-  ["bash", bash],
-  ["sh", bash],
-  ["json", json],
-  ["xml", xml],
-  ["html", xml],
-];
+const LANGUAGE_GRAMMARS: Record<HljsLanguageName, LanguageFn> = {
+  javascript,
+  js: javascript,
+  typescript,
+  ts: typescript,
+  python,
+  py: python,
+  bash,
+  sh: bash,
+  json,
+  xml,
+  html: xml,
+};
 
-for (const [name, lang] of REGISTERED_LANGS) {
+for (const name of HLJS_LANGUAGE_NAMES) {
   try {
-    hljs.registerLanguage(name, lang);
+    hljs.registerLanguage(name, LANGUAGE_GRAMMARS[name]);
   } catch (error) {
     console.warn("Failed to register language", name, error);
   }
@@ -393,11 +398,25 @@ const processCodeBlock = (pre: HTMLPreElement): void => {
   buildToolbar(pre, source, null, language);
 };
 
+/**
+ * Draw a code block whose body was just replaced (the dev editor, TASK-1.33.6) as the page draws
+ * it on load: drop what a first pass added and run the same pass again.
+ */
+const rehighlightCodeBlock = (pre: HTMLElement): void => {
+  const code = pre.querySelector<HTMLElement>("code");
+  if (!(pre instanceof HTMLPreElement) || code === null || pre.classList.contains("twoslash")) return;
+  pre.querySelector(":scope > .code-toolbar")?.remove();
+  delete code.dataset["highlighted"];
+  code.classList.remove("hljs");
+  void languagesReady.then(() => { processCodeBlock(pre); });
+};
+
 const processAllCodeBlocks = (root: Element): void => {
-  for (const pre of root.querySelectorAll<HTMLPreElement>("pre.code-block")) processCodeBlock(pre);
+  // A Twoslash block (the twoslash build stage) arrives highlighted by Shiki, with popups inside it: highlight.js would flatten them.
+  for (const pre of root.querySelectorAll<HTMLPreElement>("pre.code-block:not(.twoslash)")) processCodeBlock(pre);
   // Fallback: any pre>code without .code-block (rare) still gets plain highlighting.
   for (const block of root.querySelectorAll<HTMLElement>("pre:not(.code-block) code")) {
-    if (block.dataset.highlighted === "true") continue;
+    if (block.dataset.highlighted === "true" || block.closest("pre.twoslash") !== null) continue;
     try {
       const pre = block.parentElement;
       const language = pre instanceof HTMLElement ? detectLanguage(block, pre) : null;
@@ -593,7 +612,7 @@ const renderMath = (el: HTMLElement): void => {
  * auto-render's failure path drops the raw TeX into the page as plain text and
  * calls this — by default `console.error`, one line per failure, which is easy
  * to scroll past. Collect instead, so the load handler can report the whole set
- * at once and `scripts/build/stages/katex-check.ts` has a runtime counterpart.
+ * at once and `src/build/stages/katex-check.ts` has a runtime counterpart.
  */
 interface MathFailure {
   readonly tex: string;
@@ -623,7 +642,7 @@ const recordMathFailure = (message: string, error: unknown): void => {
  * and a floating box over the content would be worse than the bug it reports.
  */
 const reportMathFailures = (): void => {
-  // Formulas are rendered at build time (scripts/build/render/math.ts); one
+  // Formulas are rendered at build time (src/build/render/math.ts); one
   // KaTeX could not parse is a .katex-error span holding its source, with the
   // message as its title.
   for (const el of document.querySelectorAll<HTMLElement>(".katex-error")) {
@@ -743,7 +762,9 @@ const setupOnce = (): void => {
   languagesReady = registerExtraLanguages();
   setupTocFloat();
   setupTocCurrent();
+  setupTocExpand();
   setupFootnotes();
+  initTwoslash();
   setupTheme();
   // One delegated listener covers the TOC, its floating clone and any content swapped in.
   document.addEventListener("click", jumpToSubtree);
@@ -761,9 +782,13 @@ const hydrate = (root: Element): void => {
   hydrateSymrefs(root, renderMath);
   initD3Figures(root);
   initMarginComments();
+  // Before the panel clones the TOC, so the clone starts with the trees' state.
+  refreshTocExpand();
   refreshTocFloat();
   refreshTocCurrent();
   hydrateFootnotes(root);
+  // The trail's path control, if this page has one; wired once per control, so a swapped-in trail gets its own.
+  setupBreadcrumbPath();
   // Math is HTML from the build; this pass only catches delimiters in content
   // that did not come through it, and finds nothing on a built page.
   renderMath(root instanceof HTMLElement ? root : document.body);
@@ -818,7 +843,11 @@ const swapContent = (next: Element): void => {
   hidePopover(true);
 
   const { scrollX, scrollY } = window;
+  // What the reader opened or closed, put back before the scroll is: the
+  // offset only points at the same place if everything above it is as tall.
+  const opened = snapshotOpen(current);
   current.replaceChildren(...incoming.childNodes);
+  restoreOpen(current, opened);
   if (window.scrollX !== scrollX || window.scrollY !== scrollY) window.scrollTo(scrollX, scrollY);
 
   hydrate(current);
@@ -830,6 +859,7 @@ declare global {
     __foresterContent?: {
       readonly swapContent: (next: Element) => void;
       readonly hydrate: (root: Element) => void;
+      readonly rehighlightCodeBlock: (pre: HTMLElement) => void;
     };
   }
 }
@@ -837,7 +867,7 @@ declare global {
 window.addEventListener("load", () => {
   setupOnce();
   hydrate(document.body);
-  window.__foresterContent = { swapContent, hydrate };
+  window.__foresterContent = { swapContent, hydrate, rehighlightCodeBlock };
 });
 
 const initializeNinjaKeys = (): void => {
@@ -897,9 +927,19 @@ const initializeNinjaKeys = (): void => {
       for (const entry of topEntries) addItemToSection(entry, "Top Trees", bookmarkIcon);
       for (const entry of restEntries) addItemToSection(entry, "All Trees");
 
-      ninja.data = items;
+      // Keep what other bundles put in the palette meanwhile (the dev editors' keys, src/dev/source-edit/palette.ts).
+      ninja.data = [...items, ...(ninja.data ?? [])];
     })
     .catch((error) => {
+      // Leaving the page cuts the request off (Firefox reports it as a network error): nothing failed.
+      if (leaving) return;
       console.error("Failed to initialize ninja-keys data", error);
     });
 };
+
+/** Set once the page is being left, when requests still in flight are cut off. */
+let leaving = false;
+// beforeunload too: Firefox cuts the requests off as navigation starts, before pagehide.
+window.addEventListener("beforeunload", () => { leaving = true; });
+window.addEventListener("pagehide", () => { leaving = true; });
+window.addEventListener("pageshow", () => { leaving = false; });

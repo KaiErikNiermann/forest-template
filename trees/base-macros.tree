@@ -4,6 +4,7 @@
 
 \xmlns:html{http://www.w3.org/1999/xhtml}
 
+%! sig \nowrap(body: content) : inline @inline
 \def\nowrap[body]{\<html:span>[style]{white-space: nowrap}{\body}}
 
 % Mark a math symbol as documented by the tree at address \id. Wraps the symbol
@@ -34,33 +35,56 @@
 % arg is the prose span being commented on (rendered underlined inline); the
 % second is the note, lifted into the right margin by the renderer + the
 % margin-comments.ts geometry module (a plain end-of-section list without JS).
-%! sig \comment(anchored: content, note: content)
+%! sig \comment(anchored: content, note: content) : inline
 \def\comment[anchored][note]{\<html:span>[class]{comment}{\<html:span>[class]{comment-anchored}{\anchored}\<html:span>[class]{comment-note}{\note}}}
+%! sig \mark(body: content) : inline @inline
 \def\mark[body]{\<html:mark>{\body}}
+%! sig \dem(body: content) : inline @inline
 \def\dem[body]{\strong{\body}}
 
+%! sig \table(body: content) : block tr
 \def\table[body]{
   \<html:table>[class]{data-table}{\body}
 }
+%! sig \tr(body: content) : item td th
 \def\tr[body]{
   \<html:tr>{\body}
 }
+%! sig \td(body: content) : item @inline
 \def\td[body]{
   \<html:td>{\body}
 }
+%! sig \th(body: content) : item @inline
 \def\th[body]{
   \<html:th>{\body}
 }
+%! sig \hr() : block
 \def\hr{
   \<html:hr>{}
 }
+
+% Two columns side by side (TASK-33): \cols{\col{…}\col{…}}, each \col a run of blocks. Above about 40rem of article width
+% they sit side by side, below it they stack in source order. \cols-ratio takes the share first, from the closed set
+% 1:1, 2:1, 1:2, 3:2, 2:3 (the stylesheet, theme/css/features/columns.css, lays out only these; another value reads as 1:1).
+% The editor's schema (src/build/prose/forest-schema.ts) makes \cols hold exactly two \col.
+%! sig \cols(body: content) : block col{2}
+\def\cols[body]{\<html:div>[class]{cols}[data-ratio]{1:1}{\body}}
+%! sig \cols-ratio(ratio: ratio, body: content) : block col{2}
+\def\cols-ratio[ratio][body]{\<html:div>[class]{cols}[data-ratio]{\ratio}{\body}}
+%! sig \col(body: content) : item @block -cols -cols-ratio
+\def\col[body]{\<html:div>[class]{col}{\body}}
+
+% A side note: a flat light-gray block with a uniform inset and rounded corners, no header and no border, the same
+% shape as a display-math block (theme/css/features/sidenote.css). Holds prose or blocks: \sidenote{…}.
+%! sig \sidenote(body: content) : block @inline @block
+\def\sidenote[body]{\<html:div>[class]{sidenote}{\body}}
 
 \alloc\base/tex-preamble
 
 % A LaTeX figure. Write the body as a raw group — \texfig!{...} — when it is
 % ordinary LaTeX: inside !{...} a '%' comment stays a comment, and brackets,
 % '&' and '\\' are not forester grouping.
-%! sig \texfig(body: opaque)
+%! sig \texfig(body: opaque) : block
 \def\texfig[~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -73,7 +97,7 @@
 
 % As \texfig, but the figure links out to its source (typically a quiver
 % permalink). \ltexfig{url}!{...} takes a raw body the same way.
-%! sig \ltexfig(url: opaque, body: opaque)
+%! sig \ltexfig(url: opaque, body: opaque) : block
 \def\ltexfig[url][~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -92,7 +116,7 @@
 % \algo!{...} — and use the usual \State / \While / \If / \Return markup; the
 % surrounding \begin{algorithmic}[1] (so lines are numbered, and can be cited
 % from prose) is supplied here.
-%! sig \algo(body: opaque)
+%! sig \algo(body: opaque) : block
 \def\algo[~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -108,15 +132,17 @@
  }
 }
 
+%! sig \infrule(body: opaque) : block
 \def\infrule[~body]{
   \scope{
     \put?\base/tex-preamble{
      \latex-preamble/mathpar
     }
-    \tex{\get\base/tex-preamble}{\begin{mathpar}\body{}\end{mathpar}}
+    \tex{\get\base/tex-preamble}{\begin{infrules}\body{}\end{infrules}}
   }
 }
 
+%! sig \align(body: opaque) : block
 \def\align[~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -130,6 +156,7 @@
  }
 }
 
+%! sig \texmath(body: opaque) : block
 \def\texmath[~body]{
  \scope{
   \put?\base/tex-preamble{
@@ -139,6 +166,7 @@
  }
 }
 
+%! sig \proof(body: content) : block @inline @block
 \def\proof[body]{
   \scope{
     \put\transclude/toc{false}
@@ -149,6 +177,7 @@
   }
 }
 
+%! sig \grammar(body: opaque) : block
 \def\grammar[body]{
   \scope{
     \put?\base/tex-preamble{
@@ -160,6 +189,11 @@
           prod-delim = {--},
           or-sym = {},
           prod-sep = 5pt,
+          relation-sym-map = {
+            {::=} = {\ensuremath{\bnfdefeq}},
+            {->} = {\ensuremath{\to}},
+            {:in:} = {\ensuremath{\in}},
+          },
         )[
           colspec = {llcll},
           column{1} = {font=\sffamily},
@@ -174,6 +208,7 @@
   }
 }
 
+%! sig \solution(body: content) : block @inline @block
 \def\solution[body]{
   \scope{
     \put\transclude/toc{false}
@@ -254,6 +289,7 @@
 \def\Lim[arg1]{\operatorname{\textrm{lim}}_{\arg1}}
 \def\Colim[arg1]{\operatorname{\textrm{colim}}_{\arg1}}
 
+%! sig \C() : inline
 \def\C{#{\mathbb{C}}}
 
 \def\FinPow[X]{#{\mathcal{P}\Sub{\textrm{fin}}\prn{\X}}}
@@ -410,29 +446,34 @@
 \def\loglike{#{\ell}}
 \def\normpdf{#{\phi}}
 \def\normcdf{#{\Phi}}
-%! sig \codeblock(lang: @language, body: content)
+%! sig \codeblock(lang: @language, body: content) : block
 \def\codeblock[lang][body]{\<html:pre>[class]{code-block language-\lang}{\<html:code>[class]{language-\lang}{\body}}}
 % \code-block{lang}{code} is the name under which forester-pandoc hands over a fenced Markdown block that has a language; it is \codeblock under that name. A forest that converts Markdown can import this file in its pandoc prelude, or define the same one-line macro there.
 %! sig \code-block(lang: @language, code: content)
 \def\code-block[lang][code]{\codeblock{\lang}{\code}}
 
+% \twoslash{lang}{code} is \codeblock in Twoslash mode: the same <pre>, with the class twoslash and data-twoslash set to the language. The twoslash build stage (src/build/stages/twoslash.ts) type-checks the code with that language's backend and replaces the block with highlighted code whose names show their types on hover; a backend failure leaves the block as a plain \codeblock.
+%! sig \twoslash(lang: @language, body: content) : block
+\def\twoslash[lang][body]{\<html:pre>[class]{code-block language-\lang twoslash}[data-twoslash]{\lang}{\<html:code>[class]{language-\lang}{\body}}}
+
 % \verso[name] — placeholder for a Verso-rendered Lean snippet. The build
-% pipeline (scripts/build_verso.py + the inline-verso build stage) elaborates
+% pipeline (src/build_verso.py + the inline-verso build stage) elaborates
 % the anchored region in lean/examples/Examples.lean and splices the rendered
 % HTML (with tippy.js type-on-hover) into this div post-XSLT.
+%! sig \verso(name: opaque) : block
 \def\verso[name]{\<html:div>[class]{verso-snippet}[data-verso]{\name}{}}
 
 % \d3[name] — mount point for a sidecar d3 figure defined in figures/<name>.ts.
-% The build (scripts/build/stages/d3-figures.ts) bundles figures + the shared
+% The build (src/build/stages/d3-figures.ts) bundles figures + the shared
 % runtime into output/notes/d3-assets/figures.js; forester.js lazy-loads it on
 % pages that contain a figure and calls the figure's render() into this element.
-%! sig \d3(name: @figure)
+%! sig \d3(name: @figure) : block
 \def\d3[name]{\<html:figure>[class]{d3-figure}[data-d3]{\name}{}}
 
 % \d3p[name]{params} — same, with per-call params. `params` is a key=value list
 % separated by `;`, `,`, or newlines (e.g. {bins=40; n=1200}); the runtime
 % parses it into ctx.params for the figure's render().
-%! sig \d3p(name: @figure, params: opaque)
+%! sig \d3p(name: @figure, params: opaque) : block
 \def\d3p[name][params]{\<html:figure>[class]{d3-figure}[data-d3]{\name}[data-d3-params]{\params}{}}
 
 % \d3inline[name]{...} — throwaway inline figure. Wrap the body in
@@ -440,7 +481,7 @@
 % scope. No highlighting/type-checking — graduate to figures/<name>.ts when it
 % grows. The non-executing script type keeps the JS safe from XSLT escaping;
 % the runtime reads + entity-decodes its text content.
-%! sig \d3inline(name: @figure, body: content)
+%! sig \d3inline(name: @figure, body: content) : block
 \def\d3inline[name][body]{\<html:figure>[class]{d3-figure}[data-d3-inline]{\name}{\<html:script>[type]{application/x-d3-inline}{\body}}}
 
 % \d3inlinep[name]{params}{body} — inline figure with per-call params (same
@@ -458,7 +499,7 @@
 % `caption` may be empty ({}). Emits a placeholder the renderer/inline-assets stage
 % fills in (same idiom as \verso / \d3). Pair with \meta{artifact-source:<key>}{\cite{..}}
 % to carry provenance into the caption + Attachments row + bottom References.
-%! sig \embed(opts: flags{mode: image|code|raw, width?: number, align?: left|center|right}, target: @artifact-ref, caption?: content)
+%! sig \embed(opts: flags{mode: image|code|raw, width?: number, align?: left|center|right}, target: @artifact-ref, caption?: content) : block
 \def\embed[opts][target][caption]{\<html:figure>[class]{artifact-embed}[data-embed]{\target}[data-opts]{\opts}{\<html:figcaption>{\caption}}}
 \def\shift[arg1][arg2][arg3]{#{\uparrow^{\arg1,\arg2}_{\arg3}}}
 \def\deltaeq[arg1][arg2]{#{\delta(\arg1{=}\arg2)}}
@@ -467,6 +508,7 @@
 \def\lrbrack[arg1]{#{\llbracket \arg1 \rrbracket}}
 \def\FV[arg1]{#{\operatorname{\textrm{FV}}(\arg1)}}
 \def\dom[arg1]{#{\operatorname{\textrm{dom}}(\arg1)}}
+%! sig \cf(arg1: opaque) : inline
 \def\cf[arg1]{#{\texttt{\arg1}}}
 
 \def\citek[uid]{\let\escape[x]{\x}[\escape{[\uid]}](\uid)}
@@ -474,7 +516,7 @@
 % Citation macro with auto-numbering support
 % Usage: \cite{reference-tree-id}
 % The [0] is a placeholder that will be replaced by JavaScript with the actual number
-%! sig \cite(uid: @bib-ref)
+%! sig \cite(uid: @bib-ref) : inline
 \def\cite[uid]{\<html:span>[class]{citation}{\let\escape[x]{\x}[\escape{[0]}](\uid)}}
 
 % Symbol definition + reference with on-hover preview.
@@ -482,10 +524,12 @@
 % \symref[id]{display name}            — inline link; on hover/focus a styled
 %                                        popover renders the body of the matching
 %                                        \symdef. JS hydrates the preview at load.
+%! sig \symdef(id: opaque, desc: content) : inline
 \def\symdef[id][desc]{
   \<html:dfn>[class]{symdef}[id]{sym-\id}{\desc}
 }
 
+%! sig \symref(id: opaque, name: content) : inline
 \def\symref[id][name]{\<html:span>[class]{symref}{\<html:a>[class]{symref-link}[href]{#sym-\id}[data-sym]{\id}{\name}\<html:span>[class]{symref-preview}[role]{tooltip}{}}}
 
 

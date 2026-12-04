@@ -1,0 +1,59 @@
+/*
+ * Two columns side by side (the \cols and \cols-ratio macros, TASK-33).
+ *
+ * The layout is intrinsic, not a breakpoint: a column never gets narrower than
+ * its share of --cols-stack-at (less the gap), so the pair wraps into one column
+ * stacked in source order as soon as the article is narrower than that, in a
+ * narrow window and in print alike. Source order is DOM order is reading order:
+ * nothing here reorders. Between the columns there is a gap and no rule.
+ *
+ * The ratio is the closed set the macro documents; the flex bases are 0 so the
+ * free space after the gap is shared exactly in that ratio. A value outside the
+ * set reads as 1:1.
+ */
+
+.cols {
+  --cols-first: 1;
+  --cols-second: 1;
+
+  display: flex;
+  flex-wrap: wrap;
+
+  /* Between columns side by side only: stacked, a column's own last block
+     already ends in the margin that separates any two blocks of the page. */
+  column-gap: var(--cols-gap);
+}
+
+.cols[data-ratio="2:1"] {
+  --cols-first: 2;
+}
+
+.cols[data-ratio="1:2"] {
+  --cols-second: 2;
+}
+
+.cols[data-ratio="3:2"] {
+  --cols-first: 3;
+  --cols-second: 2;
+}
+
+.cols[data-ratio="2:3"] {
+  --cols-first: 2;
+  --cols-second: 3;
+}
+
+/*
+ * A column's floor is its share of the width the pair needs to stay side by
+ * side (--cols-stack-at less the gap), so two floors and the gap fill exactly
+ * --cols-stack-at: the pair wraps there for every ratio, and above it no floor
+ * ever overrides the ratio.
+ */
+.col {
+  min-inline-size: calc((var(--cols-stack-at) - var(--cols-gap)) * var(--cols-first) / (var(--cols-first) + var(--cols-second)));
+  flex: var(--cols-first) 1 0;
+}
+
+.col + .col {
+  min-inline-size: calc((var(--cols-stack-at) - var(--cols-gap)) * var(--cols-second) / (var(--cols-first) + var(--cols-second)));
+  flex-grow: var(--cols-second);
+}

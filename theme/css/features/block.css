@@ -34,6 +34,38 @@
   font-weight: 200;
 }
 
+/* The caption under a tree's title: its [address] and the icon buttons, on a line of their own, small and
+   muted at every heading level (render/metadata.ts). Sized in rem, not in the heading's em, so the address
+   and its glyphs are one size on every heading and at every width. */
+.header-caption {
+  display: block;
+
+  /* Title and caption are one unit, then the text: pulled up into the title's half-leading, and the space
+     put below it, so the gap above stays under half the gap below (header-caption.spec.ts). */
+  margin-block-start: var(--header-caption-pull);
+
+  /* Padding, not margin: the caption is a block inside the inline <h1>, and Firefox let a bottom margin
+     there collapse away (the gap below stayed as it was, 2026-12-01). */
+  padding-block-end: var(--header-caption-after);
+  font-size: var(--header-caption-size);
+  font-weight: 400;
+  line-height: var(--header-caption-leading);
+}
+
+.header-caption > .slug {
+  font-weight: 400;
+}
+
+/* The date leads the caption, muted like the address, a dot between them. */
+.header-date {
+  color: var(--muted-color);
+}
+
+.header-date:not(:last-child)::after {
+  content: " · ";
+  content: " · " / "";
+}
+
 /* The icon group is one box centred on the middle of the header's capitals
    (the `[slug]` brackets and digits), which is where a glyph beside them reads
    as level. `vertical-align: middle` centred on the lowercase x-height instead,
@@ -42,7 +74,7 @@
    the buttons' padding), so that sits on the text baseline and is raised by
    half the cap height less half the icon. */
 .header-actions {
-  --_icon: 0.62em;
+  --_icon: var(--header-caption-icon);
   --_pad: 2px;
 
   display: inline-flex;
@@ -138,7 +170,7 @@ summary:focus-within .source-button,
 /* Merged from the two separate `.block` rules the old file carried; both set
    the same border-radius, and one of them had drifted to a bare 5px. */
 .block {
-  padding-inline-start: 5px;
+  padding-inline-start: var(--block-inset-start);
   padding-inline-end: 10px;
   padding-block-end: 2px;
   border-radius: var(--radius);

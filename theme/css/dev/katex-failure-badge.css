@@ -5,8 +5,9 @@
 /* Localhost-only badge from theme/dev/javascript-source/forester.ts: KaTeX
    failed on some formula and auto-render silently dropped the raw TeX into the
    page. Hover for the messages, click to dismiss. The build gate
-   (scripts/build/stages/katex-check.ts) is the real enforcement; this is for
-   the `just serve` loop, where no build has run yet. */
+   (src/build/stages/katex-check.ts) is the real enforcement; this is for
+   the `just serve` loop, where no build has run yet. Fixed to the corner only
+   while no build indicator exists to stack with (an embedded page). */
 .katex-failure-badge {
   position: fixed;
   inset-inline-end: 1rem;
@@ -21,4 +22,10 @@
   font-size: 0.78rem;
   cursor: pointer;
   box-shadow: var(--shadow-dev-badge);
+}
+
+/* In the build indicator's column (src/dev/build-status.ts docks it there), which places it and sets its stacking. */
+.katex-failure-badge[data-docked] {
+  position: static;
+  z-index: auto;
 }

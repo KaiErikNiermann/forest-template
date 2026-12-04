@@ -1,5 +1,5 @@
 // Flat ESLint config — lints the first-party TypeScript we own:
-//   scripts/**            (the Node build pipeline)
+//   src/**            (the Node build pipeline)
 //   theme/dev/javascript-source/**  (in-page browser modules)
 //   theme/flow/**         (the /notes/flow/ board's entry; its .svelte files go
 //                         through svelte-check instead)
@@ -10,7 +10,7 @@
 // (lean/, highlight/, figures/), and plain JS/config files are NOT linted.
 //
 // Type-aware rules use `projectService`, which resolves each file to its own
-// tsconfig automatically (root → scripts + server, scripts/dev → DOM, theme/dev
+// tsconfig automatically (root → src + server, src/dev → DOM, theme/dev
 // → browser), so the Node/DOM split is handled without per-file project lists.
 import js from "@eslint/js";
 import css from "@eslint/css";
@@ -21,7 +21,7 @@ import security from "eslint-plugin-security";
 import globals from "globals";
 
 const OWNED = [
-  "scripts/**/*.ts",
+  "src/**/*.ts",
   "theme/dev/javascript-source/**/*.ts",
   "theme/flow/**/*.ts",
   "server.ts",
@@ -36,6 +36,7 @@ export default tseslint.config(
       "node_modules/**",
       "**/.tmp/**",
       "**/.scratch/**", // gitignored scratch space: cloned repos bring their own eslint configs
+      ".claude/**", // agent worktrees: whole copies of this repo, linted in their own checkout
       "**/*.d.ts",
       "lean/**",
       "highlight/**",
@@ -107,8 +108,8 @@ export default tseslint.config(
   },
   // Node globals for the build pipeline + server (but not the browser module below).
   {
-    files: ["scripts/**/*.ts", "server.ts"],
-    ignores: ["scripts/dev/**"],
+    files: ["src/**/*.ts", "server.ts"],
+    ignores: ["src/dev/**"],
     languageOptions: { globals: globals.node },
   },
   // The browser tests run in Node and hand functions to the page, so both sets.
@@ -121,7 +122,7 @@ export default tseslint.config(
   },
   // Browser globals for the in-page modules.
   {
-    files: ["theme/dev/javascript-source/**/*.ts", "theme/flow/**/*.ts", "scripts/dev/**/*.ts"],
+    files: ["theme/dev/javascript-source/**/*.ts", "theme/flow/**/*.ts", "src/dev/**/*.ts"],
     languageOptions: { globals: globals.browser },
   },
   // ---------------------------------------------------------------------------
@@ -176,7 +177,7 @@ export default tseslint.config(
       "css/font-family-fallbacks": "error",
       // Off, with reasons:
       //   use-layers        — layers are assigned on the @import in index.css, which
-      //                       this rule cannot see across files. scripts/check-css-layers.ts
+      //                       this rule cannot see across files. src/check-css-layers.ts
       //                       is the check that actually verifies it.
       //   no-invalid-properties — every var() resolves in another file, so it can
       //                       only report "unknown variable" 200 times.

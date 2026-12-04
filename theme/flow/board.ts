@@ -46,6 +46,8 @@ export interface BoardApi {
   /** Mark the board as moving (a pan, drag or resize is under way), so the
    *  nodes' iframes stop taking the pointer until it ends. */
   setMoving: (moving: boolean) => void;
+  /** Make the tree's node the selected one, as a click on its title bar does. */
+  selectTree: (uri: string) => void;
 }
 
 const KEY = Symbol("flow-board");

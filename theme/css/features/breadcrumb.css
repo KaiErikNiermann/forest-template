@@ -1,0 +1,148 @@
+/*
+ * The breadcrumb above a page's title (render/breadcrumb.ts): the trees that
+ * transclude the page, then the page itself.
+ *
+ * Always one line, whatever the parents (TASK-37.1). The first parent is a link,
+ * the page's own title follows the chevron, and with several parents a "+N" chip
+ * between them opens the list of all of them. The link and the title each shrink
+ * to an ellipsis (the whole title is their tooltip), the link to at most
+ * --breadcrumb-parent-max; the chip and the chevron never shrink. The list opens
+ * under the trail's start, as wide as its titles need up to the trail's width,
+ * wraps a long title and scrolls past --breadcrumb-list-max.
+ *
+ * A parent that is itself a subtree is titled "ancestor › parent" by forester;
+ * each piece is a crumb of its own (breadcrumb.ts), so every pair of crumbs,
+ * however long the chain, has the same chevron and the same --breadcrumb-gap
+ * either side of it.
+ *
+ * The parts share a baseline (align-items: baseline); the chevron is the only
+ * item centred on the row.
+ */
+
+.breadcrumb {
+  position: relative;
+
+  /* On the title's text edge: the section below indents its text by this. */
+  padding-inline-start: var(--block-inset-start);
+  display: flex;
+  align-items: baseline;
+  gap: var(--breadcrumb-gap);
+  min-inline-size: 0;
+  margin-block-end: var(--breadcrumb-gap);
+  font-size: var(--breadcrumb-size);
+  line-height: 1.4;
+  color: var(--muted-color);
+}
+
+.breadcrumb-parent,
+.breadcrumb > .breadcrumb-ancestor,
+.breadcrumb-here {
+  flex: 0 1 auto;
+
+  /* No floor: a floor wider than a short title is blank space before the chevron. */
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breadcrumb-parent,
+.breadcrumb > .breadcrumb-ancestor {
+  max-inline-size: var(--breadcrumb-parent-max);
+  color: var(--link-color);
+}
+
+/* An ancestor with no link of its own is plain text. */
+.breadcrumb > span.breadcrumb-ancestor {
+  color: inherit;
+}
+
+/* The chips: the number of other parents, and the "⋯" that lists the whole path up to the root
+   (TASK-37.2), each a button-like summary that never shrinks and opens the same kind of list. */
+.breadcrumb-more,
+.breadcrumb-path {
+  position: static;
+  flex: none;
+}
+
+.breadcrumb-more > summary,
+.breadcrumb-path > summary {
+  padding-inline: var(--breadcrumb-gap);
+  border: var(--border-hairline);
+  border-radius: var(--radius-pill);
+  color: var(--link-color);
+  cursor: pointer;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.breadcrumb-more > summary::-webkit-details-marker,
+.breadcrumb-path > summary::-webkit-details-marker {
+  display: none;
+}
+
+.breadcrumb-more[open] > summary,
+.breadcrumb-path[open] > summary {
+  background-color: var(--surface-hover);
+}
+
+/* The list: under the trail, from its start, never wider than it. */
+.breadcrumb-list {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--breadcrumb-gap);
+  box-sizing: border-box;
+  inline-size: max-content;
+
+  /* The trail's width, and never past the window: on a phone the article column runs past it, clipped. */
+  max-inline-size: var(--breadcrumb-list-wide);
+  max-block-size: var(--breadcrumb-list-max);
+  margin: 0;
+  padding: var(--breadcrumb-gap) calc(var(--breadcrumb-gap) * 2);
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+}
+
+.breadcrumb-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--breadcrumb-gap);
+}
+
+.breadcrumb-list a {
+  color: var(--link-color);
+  overflow-wrap: anywhere;
+}
+
+.breadcrumb-sep-box {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+}
+
+.breadcrumb .breadcrumb-sep {
+  flex: none;
+
+  /* As tall as the trail's text. */
+  inline-size: var(--breadcrumb-size);
+  block-size: var(--breadcrumb-size);
+}
+
+/* A path's folded middle: a "⋯" that unfolds into its crumbs on a press. */
+.breadcrumb-path-fold {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--link-color);
+  font: inherit;
+  cursor: pointer;
+}

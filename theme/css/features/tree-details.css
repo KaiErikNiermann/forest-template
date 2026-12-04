@@ -121,12 +121,17 @@ section.block>details[open] {
 }
 
 :not(article)>section.block>details:not(:has(>summary+*))>summary::after {
-  /* Decorative: the "" alt text keeps screen readers from announcing it. The
-     plain declaration is the fallback for engines without content alt text. */
-  content: "\2205";
-  content: "\2205" / "";
-  inset-inline-end: .2em;
-  font-weight: normal;
-  line-height: 1;
+  /* A ring with a slash, drawn rather than typed: the U+2205 glyph came from
+     whichever font had it, so on Firefox for Android it drew a few px across
+     beside full-size carets (2026-12-01). Fixed in rem, the size of the
+     caret's ink, so it neither follows the heading's size nor the font. */
+  content: "";
+  inset-inline-end: var(--marker-empty-end);
+  inline-size: var(--marker-empty);
+  block-size: var(--marker-empty);
+  box-sizing: border-box;
+  border: var(--marker-stroke) solid currentColor;
+  border-radius: var(--marker-empty-radius);
+  background: var(--marker-empty-slash);
   transform: translateY(-50%);
 }

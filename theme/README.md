@@ -16,16 +16,16 @@ theme/
 ```
 
 **Presentation (HTML rendering)** is the typed TS renderer under
-`scripts/build/render/` — it transforms Forester's compiled `<fr:tree>` XML into
+`src/build/render/` — it transforms Forester's compiled `<fr:tree>` XML into
 HTML, replacing the former XSLT 1.0 stylesheets. Edit the renderer modules
 there (with `__tests__/` for the numbering/date/ref logic); the `xslt` build
 stage runs it over every `output/notes/<id>/index.xml`.
 
 ## Working on the theme
 
-1. **Markup/layout:** edit `scripts/build/render/*.ts`. The full forest is
+1. **Markup/layout:** edit `src/build/render/*.ts`. The full forest is
    re-rendered on `pnpm run build`; unit tests run via
-   `pnpm exec tsx --test scripts/build/render/__tests__/`.
+   `pnpm exec tsx --test src/build/render/__tests__/`.
 2. **Client JS:** run `pnpm run bundle` from the repo root to (re)build
    `forester.js` (the `bundle-js` stage drives esbuild over
    `theme/dev/javascript-source/forester.ts`). Edit sources under

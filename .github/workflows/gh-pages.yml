@@ -37,7 +37,7 @@ jobs:
           pnpm --dir theme/dev install --frozen-lockfile
 
       # Lean is absent in the image, so the verso stage reuses the committed
-      # build/verso fragments (see scripts/build_verso.py). forester compiles
+      # build/verso fragments (see src/build_verso.py). forester compiles
       # math/diagrams via the image's latex + dvisvgm.
       - name: Build site
         run: pnpm build

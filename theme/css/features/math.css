@@ -23,10 +23,10 @@
    horizontal scrollbar stays inside the frame. */
 .katex-display {
   overflow: visible;
-  margin: 1.15em 0;
+  margin: var(--block-frame-margin) 0;
   border: var(--border-hairline);
   border-radius: var(--radius);
-  padding: 0.8em 1em;
+  padding: var(--block-frame-inset);
 }
 
 /* Only show scrollbar when content actually overflows the container */

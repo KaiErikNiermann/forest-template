@@ -9,29 +9,38 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import chokidar from "chokidar";
 import serveStatic from "serve-static";
 import { WebSocket, WebSocketServer } from "ws";
-import { applyBuildEvent, endRun, PAGE_ASSET_STAGES, PAGES_READY_STAGE, ranStages, startRun, type BuildRun } from "./scripts/build/build-run";
-import { forestEditorMacros } from "./scripts/build/editor-macros";
-import { handleArena } from "./scripts/symbol-arena/routes";
-import { viewBundle } from "./scripts/build/prose/bundle-view";
-import { isFieldRequest, isInsertRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./scripts/build/prose/load";
-import { forestTaxa } from "./scripts/build/taxa";
-import { forestClaims } from "./scripts/build/addresses";
-import { renameInForest } from "./scripts/build/rename";
+import { applyBuildEvent, endRun, PAGE_ASSET_STAGES, PAGES_READY_STAGE, ranStages, startRun, type BuildRun } from "./src/build/build-run";
+import { forestEditorMacros } from "./src/build/editor-macros";
+import { handleArena } from "./src/symbol-arena/routes";
+import { handleLatexCopy, lineParam, openablePath } from "./src/build/latex-copy/routes";
+import { viewBundle, type ViewName } from "./src/build/prose/bundle-view";
+import { isArgsRequest, planMacroArgs, readMacroArgs, type ArgsRequest, isEntryRequest, planEntry, type EntryRequest, isFieldRequest, isInsertRequest, isTypingRequest, planTyping, type TypingRequest, isMoveRequest, isSpliceRequest, isTargetsRequest, legalInsertions, legalTargets, loadView, nodeWithin, planField, planInsert, planMove, planRemove, planSplice, readFrontmatter, type FieldRequest, type InsertRequest, type MovePlan, type MoveRequest, type SpliceRequest } from "./src/build/prose/load";
+import { forestTaxa } from "./src/build/taxa";
+import { forestClaims } from "./src/build/addresses";
+import { planNewTree, removeNewTree, writeNewTree } from "./src/build/new-tree";
+import { renameInForest } from "./src/build/rename";
 import { nextAddress } from "@forester/core";
-import { DevLanguageServer } from "./scripts/dev-lsp";
-import type { ViewFile } from "./scripts/build/prose/view";
-import { themeBootstrap } from "./scripts/build/render/shell";
+import { DevLanguageServer } from "./src/dev-lsp";
+import { projectSources, StaleCode } from "./src/dev-stale";
+import { smallestSplice } from "./src/build/prose/text-edit";
+import { compileTexPreview } from "./src/build/tex-preview";
+import { parseTexCall } from "./src/build/tex-source";
+import type { ViewFile } from "./src/build/prose/view";
+import { themeBootstrap } from "./src/build/render/shell";
+import { recordingsHandler } from "@appulsauce/page-replay";
 import { toHtml } from "hast-util-to-html";
-import type { BuildEvent } from "./scripts/build/types";
-import { frontmatterInsertIndex, setStyleMeta, setStyleMetaInSubtree } from "./scripts/build/frontmatter";
+import type { BuildEvent } from "./src/build/types";
+import { frontmatterInsertIndex, setStyleMeta, setStyleMetaInSubtree } from "./src/build/frontmatter";
 import {
   formatSourceSpan, isEditableSourceFile, parseSourceSpan, spliceSource, type SourceSpan, type SpliceResult,
-} from "./scripts/build/source-span";
-import { locationsInSource } from "./scripts/build/source-links/locate";
-import { SOURCE_LINKS, editorCommand } from "./scripts/build/source-links/config";
+} from "./src/build/source-span";
+import { decodedOrNull } from "./src/build/decode";
+import { buildProcess } from "./src/build/spawn-build";
+import { locationsInSource } from "./src/build/source-links/locate";
+import { SOURCE_LINKS, editorCommand } from "./src/build/source-links/config";
 import {
   DEV_TOKEN_HEADER, LAN_COOKIE, STYLE_ID_RE, isAllowedHost, isAllowedOrigin, isValidToken, lanCookieOf, lanRedirectTarget, newDevToken,
-} from "./scripts/dev-guard";
+} from "./src/dev-guard";
 
 // Overridable so several dev servers can run at once (the e2e harness runs one per worker).
 const PORT = Number(process.env["DEV_PORT"] ?? 1313);
@@ -39,7 +48,7 @@ const WS_PORT = Number(process.env["DEV_WS_PORT"] ?? 35_729);
 // LAN mode, for testing on a phone: DEV_LAN_HOST is this machine's LAN address.
 // The server then listens on every interface, and a request from anywhere but
 // loopback must carry the LAN cookie, which opening the printed `?lan=` URL
-// sets (scripts/dev-guard.ts LAN_COOKIE). DEV_LAN_TOKEN keeps the token across
+// sets (src/dev-guard.ts LAN_COOKIE). DEV_LAN_TOKEN keeps the token across
 // restarts. Off unless set.
 const LAN_HOST = process.env["DEV_LAN_HOST"] || undefined;
 const LAN_TOKEN = LAN_HOST === undefined ? null : (process.env["DEV_LAN_TOKEN"] ?? newDevToken());
@@ -81,7 +90,7 @@ const SERVE_ONLY = process.env.SERVE_ONLY === "1";
 type BuildStatus = "idle" | "building";
 let buildStatus: BuildStatus = "idle";
 // The latest build's stages, folded from the events the build writes to fd 3
-// (scripts/build/build-run.ts); null until this server has run one.
+// (src/build/build-run.ts); null until this server has run one.
 let currentRun: BuildRun | null = null;
 
 /**
@@ -130,6 +139,13 @@ const broadcast = (data: string): void => {
   }
 };
 
+/** Its own source files that changed since this server loaded them (src/dev-stale.ts): it runs older code than the checkout. */
+const staleCode = new StaleCode(__dirname);
+
+const broadcastStaleCode = (): void => {
+  broadcast(JSON.stringify({ type: "server_stale", files: staleCode.files() }));
+};
+
 const broadcastBuildStart = (): void => {
   buildStatus = "building";
   console.log("[build] started");
@@ -165,12 +181,24 @@ const followBuildEvents = (stream: Readable): void => {
 /** The stages already announced to the page in this run's reload, or null before one was sent. */
 let reloadSentFor: readonly string[] | null = null;
 
+/**
+ * How many page updates (reloads) this server has announced, and the stages the
+ * last one ran. A page knows the version it was served at and each reload's: one
+ * that missed a reload (its socket not yet open, or closed while the page was
+ * away or the link dropped) learns of it from the version sent when it connects,
+ * and catches up, rather than staying behind its files until reloaded by hand.
+ */
+let pagesVersion = 0;
+let lastReloadRan: readonly string[] = [];
+
 const sendReload = (): void => {
   const ran = currentRun === null ? [] : ranStages(currentRun);
   reloadSentFor = ran;
+  pagesVersion += 1;
+  lastReloadRan = ran;
   // Which stages ran: the page swaps its content in place when only content
-  // was rebuilt (scripts/dev/live-update.ts), and reloads otherwise.
-  broadcast(JSON.stringify({ type: "reload", ran }));
+  // was rebuilt (src/dev/live-update.ts), and reloads otherwise.
+  broadcast(JSON.stringify({ type: "reload", ran, version: pagesVersion }));
 };
 
 const broadcastBuildDone = (): void => {
@@ -187,7 +215,7 @@ const broadcastBuildDone = (): void => {
   if (later.some((s) => PAGE_ASSET_STAGES.has(s))) { sendReload(); reloadSentFor = null; }
 };
 
-// Each build runs in a FRESH subprocess (node --import tsx scripts/build.ts)
+// Each build runs in a FRESH subprocess (node --import tsx src/build.ts)
 // rather than in-process. The on-disk cache still makes it incremental, but a new process
 // always loads the current renderer/stage code — so editing build/renderer
 // source can never leave this long-running server rendering with a stale
@@ -244,6 +272,25 @@ const isOwnWrite = (file: string): boolean => {
   }
 };
 
+/**
+ * Each tree's text as the last passing build read it, by real path. A page's spans come from that build, so a
+ * failed build's line numbers are mapped back against it (src/dev/build-pins.ts, `GET /__dev/source?file=&built=1`):
+ * a page loaded while the build is failing would otherwise compare them against the broken file. Read when a
+ * build starts and kept only if it passes; a write landing between the read and forester's own read is covered by
+ * the build it queues. Empty until a build passes.
+ */
+let builtSources: ReadonlyMap<string, string> = new Map();
+
+const readTrees = async (): Promise<ReadonlyMap<string, string>> => {
+  const root = fs.realpathSync(TREES_ROOT);
+  const names = (await fs.promises.readdir(root, { recursive: true })).filter((name) => name.endsWith(".tree"));
+  const texts = await Promise.all(names.map(async (name) => {
+    const file = path.join(root, name);
+    return [file, await fs.promises.readFile(file, "utf-8").catch(() => null)] as const;
+  }));
+  return new Map(texts.filter((entry): entry is readonly [string, string] => entry[1] !== null));
+};
+
 const runBuild = (only: StageFilter = null): void => {
   if (buildInFlight) {
     queuedFilter = buildQueued ? mergeFilters(queuedFilter, only) : only;
@@ -254,6 +301,11 @@ const runBuild = (only: StageFilter = null): void => {
   reloadSentFor = null;
   currentRun = startRun(Date.now());
   broadcastBuildStart();
+  const sources = readTrees().catch((error: unknown) => {
+    // The copy of the last passing build stays as it was: a failed build's pins are then placed by an older copy.
+    console.warn(`[build] could not read the trees for the build's copy: ${String(error)}`);
+    return null;
+  });
 
   let finished = false;
   const finish = (): void => {
@@ -273,13 +325,14 @@ const runBuild = (only: StageFilter = null): void => {
   // Chrome over every published page, and a tree save changes pages, so it
   // would re-measure on each keystroke-to-disk. It is advisory and wanted
   // before a push, not in the live loop — `just build` still runs it.
-  const args = [
-    "--import", "tsx", "scripts/build.ts", "--skip-manual", "--events-fd", String(BUILD_EVENTS_FD),
+  const build = buildProcess(PROJECT_ROOT, [
+    "--skip-manual", "--events-fd", String(BUILD_EVENTS_FD),
     ...(only === null ? [] : ["--only", only.join(",")]),
-  ];
+  ]);
   if (only !== null) console.log(`[build] scoped rebuild: ${only.join(", ")}`);
-  const child = spawn(process.execPath, args, {
+  const child = spawn(build.command, build.args, {
     cwd: PROJECT_ROOT,
+    env: build.env,
     // The build's own logs stream to our console; fd 3 carries its events.
     stdio: ["ignore", "inherit", "inherit", "pipe"],
   });
@@ -294,8 +347,13 @@ const runBuild = (only: StageFilter = null): void => {
   child.on("close", (code) => {
     if (code !== 0) console.error(`[build] subprocess exited with code ${code}`);
     if (currentRun !== null) currentRun = endRun(currentRun, Date.now(), code);
-    broadcastRun();
-    finish();
+    // Kept before the run is announced, so a page that asks on hearing of it gets this build's sources.
+    void sources.then((read) => {
+      if (code === 0 && read !== null) builtSources = read;
+      broadcastRun();
+    }).catch((error: unknown) => {
+      console.error(`[build] announcing the run failed: ${String(error)}`);
+    }).finally(finish); // Always: a run never finished leaves buildInFlight set, and no build starts again.
   });
 };
 
@@ -304,7 +362,7 @@ const runBuild = (only: StageFilter = null): void => {
 // ---------------------------------------------------------------------------
 
 // Per-session secret for the state-changing /__dev/* routes: embedded in the
-// injected script below, sent back in a custom header (see scripts/dev-guard.ts).
+// injected script below, sent back in a custom header (see src/dev-guard.ts).
 const DEV_TOKEN = newDevToken();
 
 // String.raw is REQUIRED here: the emitted browser script contains `<\/script>` and
@@ -313,7 +371,7 @@ const DEV_SCRIPT = String.raw`<script>
 (function() {
   if (${JSON.stringify(["localhost", "127.0.0.1", ...(LAN_HOST === undefined ? [] : [LAN_HOST])])}.indexOf(location.hostname) === -1) return;
 
-  // The build badge is its own module (scripts/dev/build-status.ts); this
+  // The build badge is its own module (src/dev/build-status.ts); this
   // script owns the socket and hands every message on as a DOM event.
   var wsUrl = "ws://" + location.hostname + ":${WS_PORT}";
 
@@ -345,11 +403,18 @@ const DEV_SCRIPT = String.raw`<script>
   // in a reload: the caller's catch swallows throws, which would otherwise turn
   // any bug in the gate into a silently dead hot reload.
   // After a build: swap the content in place when only content was rebuilt
-  // (scripts/dev/live-update.ts), else, or when that fails, reload.
+  // (src/dev/live-update.ts), else, or when that fails, reload.
+  // The page update this page has finished showing (a reload's page starts at
+  // the one it was served at): what a test waits on, since a move or an insert
+  // is drawn before its rebuild, and the rebuild's swap can land after that.
   function applyBuild(ran) {
+    var version = shown;
     var live = window.__liveUpdate;
     if (typeof live !== "function") { location.reload(); return; }
-    live(ran).then(function(ok) { if (!ok) location.reload(); }, function() { location.reload(); });
+    live(ran).then(function(ok) {
+      if (!ok) { location.reload(); return; }
+      window.__pagesShown = Math.max(window.__pagesShown || 0, version);
+    }, function() { location.reload(); });
   }
 
   function requestReload(ran) {
@@ -375,13 +440,29 @@ const DEV_SCRIPT = String.raw`<script>
     }
   }
 
+  // The page update this page shows (server.ts pagesVersion): the one it was
+  // served at, then each reload's. A newer one on connecting is a reload this
+  // page missed while its socket was down: it is applied then, as the reload
+  // would have been (a full reload when more than one was missed).
+  var shown = typeof window.__pagesServed === "number" ? window.__pagesServed : 0;
+  window.__pagesShown = shown;
+
   function wsConnect() {
     var ws = new WebSocket(wsUrl);
     ws.onmessage = function(e) {
       try {
         var msg = JSON.parse(e.data);
         window.dispatchEvent(new CustomEvent("forester:build", { detail: msg }));
-        if (msg.type === "reload") { requestReload(msg.ran); return; }
+        if (msg.type === "reload") {
+          if (typeof msg.version === "number") shown = msg.version;
+          requestReload(msg.ran);
+          return;
+        }
+        if (msg.type === "pages" && typeof msg.version === "number" && msg.version > shown) {
+          var one = msg.version === shown + 1;
+          shown = msg.version;
+          requestReload(one ? msg.ran : undefined);
+        }
       } catch(_) {}
     };
     ws.onclose = function() { setTimeout(wsConnect, 2000); };
@@ -524,7 +605,7 @@ const DEV_SCRIPT = String.raw`<script>
   // output/ should carry a path off this machine.
   window.__devRoot = "${PROJECT_ROOT}";
   // theme-ui is not in this list: injectDevScript puts it in <head> (see there).
-  ["style-ui", "source-edit", "build-status", "live-update"].forEach(function(name) {
+  ["style-ui", "source-edit", "build-status", "live-update", "page-debug"].forEach(function(name) {
     var s = document.createElement("script");
     s.src = "/__dev/" + name + ".js";
     document.body.appendChild(s);
@@ -567,7 +648,7 @@ app.use((req, res: ServerResponse, next) => {
   next();
 });
 // /__dev/quiver/… — the vendored q.uiver editor (vendor/quiver, see its README),
-// loaded in an iframe by the in-page diagram editor (scripts/dev/source-edit/quiver.ts).
+// loaded in an iframe by the in-page diagram editor (src/dev/source-edit/quiver.ts).
 // Its KaTeX/ directory is the notes' own katex package rather than a second copy.
 // Loopback-only, like every dev route; read-only files, so no token.
 const QUIVER_ROOT = path.join(PROJECT_ROOT, "vendor", "quiver", "src");
@@ -591,6 +672,8 @@ const wss = new WebSocketServer({
 console.log(`Live reload WebSocket server on port ${WS_PORT}`);
 
 wss.on("connection", (ws) => {
+  ws.send(JSON.stringify({ type: "pages", version: pagesVersion, ran: lastReloadRan }));
+  if (staleCode.files().length > 0) ws.send(JSON.stringify({ type: "server_stale", files: staleCode.files() }));
   if (currentRun !== null) ws.send(JSON.stringify({ type: "build_run", run: currentRun }));
   if (buildStatus === "building") {
     ws.send(JSON.stringify({ type: "build_start" }));
@@ -707,6 +790,21 @@ if (SERVE_ONLY) {
   themeWatcher.on("add", onThemeChange);
 }
 
+// The code this process loaded at start: server.ts and the modules it imports (so not the trees, the theme
+// or the tests, and not src/dev/*, which is bundled anew on every request). An edit to one leaves the server
+// on older code; the build indicator then says to restart (src/dev-stale.ts).
+chokidar.watch([...projectSources(Object.keys(require.cache), PROJECT_ROOT)], {
+  persistent: true,
+  ignoreInitial: true,
+  awaitWriteFinish: { stabilityThreshold: 200, pollInterval: 100 },
+}).on("all", (event, file) => {
+  // A move or delete (the scripts/ to src/ move that first left a server stale) is an unlink, not a change.
+  if (event !== "change" && event !== "unlink") return;
+  if (!staleCode.note(file)) return;
+  console.log(`[stale] ${path.relative(PROJECT_ROOT, file)} ${event === "unlink" ? "moved or deleted" : "changed"}: this server runs older code, restart it`);
+  broadcastStaleCode();
+});
+
 // ---------------------------------------------------------------------------
 // Request handling
 // ---------------------------------------------------------------------------
@@ -733,9 +831,11 @@ const THEME_UI_HEAD = `<script src="/__dev/theme-ui.js"></script>`;
 
 const injectDevScript = (rawHtml: string): string => {
   const html = rawHtml.includes("</head>") ? rawHtml.replace("</head>", `${THEME_UI_HEAD}</head>`) : rawHtml;
-  if (html.includes("</body>")) return html.replace("</body>", `${DEV_SCRIPT}</body>`);
-  if (html.includes("</head>")) return html.replace("</head>", `${DEV_SCRIPT}</head>`);
-  return `${html}${DEV_SCRIPT}`;
+  // The page update this page is served at, read by DEV_SCRIPT (pagesVersion).
+  const script = `<script>window.__pagesServed = ${pagesVersion};</script>${DEV_SCRIPT}`;
+  if (html.includes("</body>")) return html.replace("</body>", `${script}</body>`);
+  if (html.includes("</head>")) return html.replace("</head>", `${script}</head>`);
+  return `${html}${script}`;
 };
 
 // Public-base → internal-base remap. Forester bakes links under /SITE/ (from
@@ -850,7 +950,7 @@ const hasDevToken = (req: { headers: Record<string, string | string[] | undefine
 
 // Frontmatter-only insertion: forester treats a \meta inside rendered content as a
 // hard error, so injected lines must land in the leading frontmatter run. The
-// region scan is brace-aware — see scripts/build/frontmatter.ts.
+// region scan is brace-aware — see src/build/frontmatter.ts.
 
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
@@ -957,7 +1057,7 @@ app.use((req, res: ServerResponse, next) => {
 // A single frontmatter *command* edit keyed by an exact id — no body parsing.
 // The command is a line span rather than a line: the formatter is free to reflow
 // `\meta{style:x}{width=86}` across three lines, and rewriting only its opener
-// would strand the value in content (see scripts/build/frontmatter.ts).
+// would strand the value in content (see src/build/frontmatter.ts).
 // Loopback-only.
 // ---------------------------------------------------------------------------
 
@@ -1056,7 +1156,8 @@ app.use((req, res: ServerResponse, next) => {
     if (res.writableEnded) return;
     // Style values are a flat "k=v" grammar; strip braces defensively.
     const value = Buffer.concat(chunks).toString("utf-8").trim().replaceAll(/[{}]/g, "");
-    const lines = fs.readFileSync(owner.abs, "utf8").split(/\r?\n/);
+    const before = fs.readFileSync(owner.abs, "utf8");
+    const lines = before.split(/\r?\n/);
     const written = owner.viaSubtree
       ? setStyleMetaInSubtree(lines, tree, styleId, value)
       : { ...setStyleMeta(lines, styleId, value) };
@@ -1072,7 +1173,10 @@ app.use((req, res: ServerResponse, next) => {
     }
     console.log(`[style] ${action} style:${styleId} in ${owner.rel}${owner.viaSubtree ? ` (enclosing subtree ${tree})` : ""}`);
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ ok: true, action, id: styleId, file: owner.rel, viaSubtree: owner.viaSubtree }));
+    // The bytes it changed, as a span edit: the page shifts its spans past it, as after its own writes.
+    const splice = action === "noop" ? null : smallestSplice(before, lines.join("\n"));
+    const edit = splice === null ? null : { file: owner.rel, start: splice.start, oldEnd: splice.end, newEnd: splice.start + Buffer.byteLength(splice.text) };
+    res.end(JSON.stringify({ ok: true, action, id: styleId, file: owner.rel, viaSubtree: owner.viaSubtree, edit }));
   });
 });
 
@@ -1095,6 +1199,21 @@ app.use((req, res: ServerResponse, next) => {
   if (!hasDevToken(req)) { forbid(res, "missing or bad dev token"); return; }
 
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+  // `?file=trees/base-macros.tree&line=12`: a macro's definition (latex-copy's macro list), where no tree address names the place.
+  if (params.has("file")) {
+    const target = openablePath(PROJECT_ROOT, params.get("file") ?? "");
+    const at = lineParam(params.get("line")) ?? 1;
+    const fileArgv = target === null ? null : editorCommand(SOURCE_LINKS.editor, target, at);
+    if (target === null || !fileArgv || fileArgv.length === 0) { res.statusCode = target === null ? 400 : 501; res.end(target === null ? "Bad file" : "No editor command configured"); return; }
+    const [fileCommand, ...fileArgs] = fileArgv;
+    const opened = spawn(fileCommand!, fileArgs, { detached: true, stdio: "ignore" });
+    opened.on("error", (error: Error) => console.warn(`[open] ${fileCommand} failed: ${error.message}`));
+    opened.unref();
+    console.log(`[open] ${params.get("file")}:${at}`);
+    res.statusCode = 204;
+    res.end();
+    return;
+  }
   const tree = sanitizeSegment(params.get("tree") ?? "");
   if (!tree) { res.statusCode = 400; res.end("Missing tree"); return; }
   if (!toSafeRelativePath(`${tree}.tree`)) { res.statusCode = 400; res.end("Bad tree"); return; }
@@ -1122,9 +1241,11 @@ app.use((req, res: ServerResponse, next) => {
 //
 // The compiler stamps every element and formula with the byte range of the
 // source that produced it (`data-src="trees/0008.tree:57-63"`, see
-// scripts/build/source-span.ts), so the page can name exactly what to change.
+// src/build/source-span.ts), so the page can name exactly what to change.
 //
 //   GET  /__dev/source?src=<span>        → { text }      the bytes as they are now
+//   GET  /__dev/source?file=<path>       → { text }      the whole file as it is now
+//   GET  /__dev/source?file=<path>&built=1 → { text }    the whole file as the last passing build read it
 //   POST /__dev/source-edit  { src, expected, replacement }
 //        → { src, edit }  the span after the write, and the edit in bytes so the
 //          page can shift its other spans in the file without a rebuild
@@ -1167,7 +1288,23 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/source") { next(); return; }
   if (!devGuard(req, res, "GET")) return;
-  const span = parseSourceSpan(new URLSearchParams(query.replace(/^\?/, "")).get("src") ?? "");
+  const params = new URLSearchParams(query.replace(/^\?/, ""));
+  // A whole file (`?file=`): what an edit refused as stale is placed again on. With `built=1`, the file as the
+  // last passing build read it (404 when no build has passed since the server started).
+  const whole = params.get("file");
+  if (whole !== null) {
+    const file = resolveSpanFile({ file: whole, start: 0, end: 0 });
+    if (file === null) { sendJson(res, 400, { reason: "not an editable source file" }); return; }
+    if (params.get("built") === "1") {
+      const text = builtSources.get(file);
+      if (text === undefined) sendJson(res, 404, { reason: "not built yet" });
+      else sendJson(res, 200, { text });
+      return;
+    }
+    sendJson(res, 200, { text: fs.readFileSync(file, "utf-8") });
+    return;
+  }
+  const span = parseSourceSpan(params.get("src") ?? "");
   const file = span === null ? null : resolveSpanFile(span);
   if (span === null || file === null) { sendJson(res, 400, { reason: "not an editable source span" }); return; }
   const source = fs.readFileSync(file);
@@ -1259,11 +1396,45 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/build-status") { next(); return; }
   if (!isTrustedPeer(req)) { res.statusCode = 403; res.end("Forbidden"); return; }
-  sendJson(res, 200, { run: currentRun, building: buildStatus === "building", lastBuildEpoch });
+  sendJson(res, 200, { run: currentRun, building: buildStatus === "building", lastBuildEpoch, pagesVersion, staleFiles: staleCode.files() });
+});
+
+// GET /__dev/latex-copy — a formula's or figure's source, standalone document and macros (src/build/latex-copy/).
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
+  const readSpan = (src: string): string | null => {
+    const span = parseSourceSpan(src);
+    const file = span === null ? null : resolveSpanFile(span);
+    if (span === null || file === null) return null;
+    const bytes = fs.readFileSync(file);
+    return span.end > bytes.length ? null : bytes.subarray(span.start, span.end).toString("utf-8");
+  };
+  if (!handleLatexCopy({ root: PROJECT_ROOT, guard: devGuard, readSpan }, req, res, pathOnly, new URLSearchParams(query.replace(/^\?/, "")))) next();
+});
+
+// POST /__dev/tex-preview { src, call } → the drawing `call` makes, compiled on
+// its own (src/build/tex-preview.ts): { ok: true, svg, cached, ms }, or
+// { ok: false, message, log } when LaTeX fails. `src` names the span the call
+// comes from, for the macro trees its file imports. Nothing is written to trees/.
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  if (pathOnly !== "/__dev/tex-preview") { next(); return; }
+  if (!devGuard(req, res, "POST")) return;
+  readJsonBody(req, res, (body) => {
+    const record = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+    const span = typeof record["src"] === "string" ? parseSourceSpan(record["src"]) : null;
+    const file = span === null ? null : resolveSpanFile(span);
+    const call = record["call"];
+    if (file === null || typeof call !== "string" || parseTexCall(call) === null) {
+      sendJson(res, 400, { reason: "expected { src, call } with one LaTeX call (texfig, align, …)" });
+      return;
+    }
+    void compileTexPreview(PROJECT_ROOT, fs.readFileSync(file, "utf8"), call).then((result) => { sendJson(res, 200, result); });
+  });
 });
 
 // GET /__dev/math-macros.json — the forest's math macros as a MathLive macro
-// table (scripts/build/editor-macros.ts), read fresh so a new \def shows up
+// table (src/build/editor-macros.ts), read fresh so a new \def shows up
 // without a restart. Every trees/*macros.tree file, base-macros last so it wins.
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
@@ -1274,8 +1445,8 @@ app.use((req, res: ServerResponse, next) => {
 
 // The AST view (TASK-1.2.1): the rendered tree beside the editor's syntax tree
 // of its source. GET /__dev/ast/?tree=<id> is the page, /__dev/ast-view.{js,css}
-// its Svelte bundle (scripts/dev/ast-view/, built on request), and
-// GET /__dev/ast.json?tree=<id> the tree (scripts/build/prose/view.ts).
+// its Svelte bundle (src/dev/ast-view/, built on request), and
+// GET /__dev/ast.json?tree=<id> the tree (src/build/prose/view.ts).
 const TREE_ID_RE = /^[\w-]+$/;
 
 /**
@@ -1313,8 +1484,11 @@ const writePlan = async (file: string, plan: MovePlan, what: string): Promise<[n
     const written = writeSplice(path.join(PROJECT_ROOT, file), { file, start: plan.start, end: plan.end }, plan.expected, plan.replacement);
     if (!written.ok) return [409, { reason: `write refused: ${written.reason}` }];
     console.log(`[ast] ${file} ${what}`);
+    // The bytes it changed, so the page can shift its spans past them and go on editing before the rebuild.
+    const edit = { file, start: plan.start, oldEnd: plan.end, newEnd: plan.start + Buffer.byteLength(plan.replacement) };
+    return [200, { view: await loadView(PROJECT_ROOT, file), written: true, edit }];
   }
-  return [200, { view: await loadView(PROJECT_ROOT, file), written: plan.kind === "write" }];
+  return [200, { view: await loadView(PROJECT_ROOT, file), written: false }];
 };
 
 /** What a move would write, without writing it: the file now and after, for a page's diff preview. */
@@ -1339,6 +1513,35 @@ const moveAndReload = async (file: string, request: MoveRequest & { readonly dry
     const view = payload["view"] as ViewFile | undefined;
     const movedId = status === 200 && moved !== null && view !== undefined ? nodeWithin(view, moved)?.id ?? null : null;
     return [status, status === 200 ? { ...payload, movedId } : payload];
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+/**
+ * A new tree from `input` (`thm: Title`), transcluded after node `request.id` of
+ * `file`: the file is written first, then the transclusion; when that is refused the
+ * new file is taken back, so a failed request leaves the forest as it was.
+ */
+const newTreeAndReload = async (file: string, request: Omit<InsertRequest, "name" | "arg">, input: string): Promise<[number, unknown]> => {
+  try {
+    const tree = await planNewTree(PROJECT_ROOT, input, new Date());
+    await writeNewTree(PROJECT_ROOT, tree);
+    const { plan } = await planInsert(PROJECT_ROOT, file, { ...request, name: "transclude", arg: tree.address });
+    const [status, payload] = await writePlan(file, plan, `new tree ${tree.address}, transcluded from ${request.id}`);
+    if (status !== 200) { await removeNewTree(PROJECT_ROOT, tree); return [status, payload]; }
+    console.log(`[ast] new tree ${tree.file}`);
+    return [200, { ...payload, address: tree.address, file: tree.file }];
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+const typeAndReload = async (file: string, request: TypingRequest): Promise<[number, unknown]> => {
+  try {
+    const { plan, focus } = await planTyping(PROJECT_ROOT, file, request);
+    const [status, payload] = await writePlan(file, plan, `${request.op} ${request.id}`);
+    return [status, status === 200 ? { ...payload, focus } : payload];
   } catch (error) {
     return [500, reasonOf(error)];
   }
@@ -1374,6 +1577,23 @@ const fieldAndReload = async (file: string, request: FieldRequest): Promise<[num
   }
 };
 
+const entryAndReload = async (file: string, request: EntryRequest): Promise<[number, unknown]> => {
+  try {
+    const what = request.entry === undefined ? `add \\${request.command ?? "?"} to ${request.id}` : `set entry ${request.entry}`;
+    return await writePlan(file, await planEntry(PROJECT_ROOT, file, request), what);
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
+const argsAndReload = async (file: string, request: ArgsRequest): Promise<[number, unknown]> => {
+  try {
+    return await writePlan(file, await planMacroArgs(PROJECT_ROOT, file, request), `set the arguments of ${request.id}`);
+  } catch (error) {
+    return [500, reasonOf(error)];
+  }
+};
+
 const spliceAndReload = async (file: string, request: SpliceRequest): Promise<[number, unknown]> => {
   try {
     return await writePlan(file, await planSplice(PROJECT_ROOT, file, request), `splice ${request.start}-${request.end}`);
@@ -1383,21 +1603,22 @@ const spliceAndReload = async (file: string, request: SpliceRequest): Promise<[n
 };
 
 
-const astViewShell = (): string => `<!DOCTYPE html>
+/** The page of one of the dev server's Svelte views (/__dev/ast/, /__dev/split/): its shell and its bundle at /__dev/<name>.{js,css}. */
+const viewShell = (name: ViewName, title: string, root: string): string => `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AST view</title>
+  <title>${title}</title>
   <link rel="icon" type="image/svg+xml" href="/${SITE}/notes-icon.svg">
   ${toHtml(themeBootstrap())}
   <link rel="stylesheet" href="/${SITE}/style.css">
-  <link rel="stylesheet" href="/__dev/ast-view.css">
+  <link rel="stylesheet" href="/__dev/${name}.css">
   <script>window.__devToken = ${JSON.stringify(DEV_TOKEN)}; window.__devSite = ${JSON.stringify(SITE)};</script>
 </head>
 <body>
-  <div id="ast-root"></div>
-  <script type="module" src="/__dev/ast-view.js"></script>
+  <div id="${root}"></div>
+  <script type="module" src="/__dev/${name}.js"></script>
 </body>
 </html>
 `;
@@ -1441,6 +1662,18 @@ const AST_ROUTES: ReadonlyMap<string, readonly [string, AstRoute]> = new Map<str
     if (!isInsertRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, name }" }); return; }
     void insertAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
   })]],
+  // A new tree transcluded after a block: { digest, id, input, side? } → { address, file, view }.
+  ["/__dev/new-tree", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    const input = typeof body === "object" && body !== null ? (body as Record<string, unknown>)["input"] : undefined;
+    if (typeof input !== "string" || !isInsertRequest({ ...(body as object), name: "transclude" })) { sendJson(res, 400, { reason: "expected { digest, id, input, side? }" }); return; }
+    const { digest, id, side } = body as InsertRequest;
+    void newTreeAndReload(file, side === undefined ? { digest, id } : { digest, id, side }, input).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  // A typing rewrite (Enter, Backspace, Tab): { digest, op: split|merge|indent|outdent|merge-columns, id, at? } → { focus, view }.
+  ["/__dev/ast-typing", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isTypingRequest(body)) { sendJson(res, 400, { reason: "expected { digest, op, id, at? } (at, a byte offset, for a split only)" }); return; }
+    void typeAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
   ["/__dev/ast-move", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
     if (!isMoveRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, targetId, index }" }); return; }
     void moveAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
@@ -1464,6 +1697,26 @@ const AST_ROUTES: ReadonlyMap<string, readonly [string, AstRoute]> = new Map<str
   ["/__dev/frontmatter-set", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
     if (!isFieldRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, field: title|taxon, value }" }); return; }
     void fieldAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  // A section's other frontmatter: { digest, id, entry, value } sets (empty removes), { digest, id, command, key?, value } adds.
+  ["/__dev/frontmatter-entry", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isEntryRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, entry, value } or { digest, id, command, key?, value }" }); return; }
+    void entryAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
+  })]],
+  // A macro call's arguments, for its form: { digest, id } → { digest, name, params, values } (TASK-1.24).
+  ["/__dev/macro-args", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isTargetsRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id }" }); return; }
+    readMacroArgs(PROJECT_ROOT, file, body.id, body.digest)
+      .then((found) => {
+        if ("reason" in found) sendJson(res, found.stale === true ? 409 : 422, { reason: found.reason });
+        else sendJson(res, 200, found);
+      })
+      .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
+  })]],
+  // Write a macro call's arguments: { digest, id, values } → { view }, each argument checked against its signature.
+  ["/__dev/macro-args-set", ["POST", (req, res, file) => readJsonBody(req, res, (body) => {
+    if (!isArgsRequest(body)) { sendJson(res, 400, { reason: "expected { digest, id, values }" }); return; }
+    void argsAndReload(file, body).then(([status, payload]) => sendJson(res, status, payload));
   })]],
   // What the language server offers at a byte offset of the file, after typing `insert` there:
   // { offset, insert? } → { entries } (@forester/core CompletionEntry), the same items as VS Code's.
@@ -1499,7 +1752,7 @@ app.use((req, res: ServerResponse, next) => {
   handle(req, res, file);
 });
 
-// GET /__dev/taxa — the taxa a section may take, most used first (scripts/build/taxa.ts).
+// GET /__dev/taxa — the taxa a section may take, most used first (src/build/taxa.ts).
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/taxa") { next(); return; }
@@ -1508,7 +1761,7 @@ app.use((req, res: ServerResponse, next) => {
 });
 
 // GET /__dev/next-address?prefix=P — the address `forester new --prefix P` would allocate,
-// from @forester/core's port of the compiler's allocator (scripts/build/addresses.ts).
+// from @forester/core's port of the compiler's allocator (src/build/addresses.ts).
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly, query } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/next-address") { next(); return; }
@@ -1518,8 +1771,26 @@ app.use((req, res: ServerResponse, next) => {
   forestClaims(PROJECT_ROOT).then((claims) => sendJson(res, 200, { address: nextAddress(claims, { prefix }) })).catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
 });
 
+/**
+ * Addresses renamed since this server started, old to new. A rebuild removes the
+ * old page (the output holds only pages forester produces), so a page still open
+ * at the old address, or a stale link to it, goes to the new one instead of a 404.
+ */
+const renamedPages = new Map<string, string>();
+
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  const page = pathOnly.startsWith(`/${SITE}/`) ? /^([^/]+)\/(?:index\.html)?$/.exec(pathOnly.slice(SITE.length + 2))?.[1] : undefined;
+  // A malformed escape is no renamed page: it goes on to the next route, which answers 404, not 500.
+  const from = page === undefined ? undefined : decodedOrNull(page) ?? undefined;
+  const moved = from === undefined ? undefined : renamedPages.get(from);
+  if (from === undefined || moved === undefined || fs.existsSync(path.join(ROOT, SITE, from, "index.html"))) { next(); return; }
+  res.writeHead(302, { Location: `/${SITE}/${encodeURIComponent(moved)}/` });
+  res.end();
+});
+
 // POST /__dev/rename-tree { from, to } — rename a tree's address and every reference
-// to it (@forester/core renamePlan, scripts/build/rename.ts); the watcher rebuilds.
+// to it (@forester/core renamePlan, src/build/rename.ts); the watcher rebuilds.
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
   if (pathOnly !== "/__dev/rename-tree") { next(); return; }
@@ -1529,48 +1800,67 @@ app.use((req, res: ServerResponse, next) => {
     if (typeof from !== "string" || typeof to !== "string") { sendJson(res, 400, { reason: "expected { from, to }" }); return; }
     renameInForest(PROJECT_ROOT, from, to)
       .then((out) => (out.ok
-        ? sendJson(res, 200, { move: out.plan.move, edits: out.plan.edits.length, files: out.files })
+        ? (renamedPages.set(from, to), sendJson(res, 200, { move: out.plan.move, edits: out.plan.edits.length, files: out.files }))
         : sendJson(res, 422, { reason: out.reason })))
       .catch((error: unknown) => sendJson(res, 500, reasonOf(error)));
   });
 });
 
-// The AST view's page and its bundle.
+// POST /__dev/replays — a recording from the dev panel's recorder (src/dev/page-debug.ts), saved as a new file in
+// .scratch/replays/ (gitignored) so it outlives the clipboard; answers { path } relative to the project.
+const saveReplay = recordingsHandler({ dir: path.join(PROJECT_ROOT, ".scratch", "replays"), relativeTo: PROJECT_ROOT });
 app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
-  const asset = pathOnly === "/__dev/ast-view.js" ? "js" : (pathOnly === "/__dev/ast-view.css" ? "css" : null);
-  if (pathOnly !== "/__dev/ast/" && pathOnly !== "/__dev/ast" && asset === null) { next(); return; }
+  if (pathOnly !== "/__dev/replays") { next(); return; }
+  if (!devGuard(req, res, "POST")) return;
+  void saveReplay(req, res);
+});
+
+// The Svelte views' pages and their bundles: the AST view, and the split view (document beside board or graph).
+const VIEW_PAGES: readonly { readonly name: ViewName; readonly path: string; readonly title: string; readonly root: string }[] = [
+  { name: "ast-view", path: "/__dev/ast", title: "AST view", root: "ast-root" },
+  { name: "split-view", path: "/__dev/split", title: "Split view", root: "split-root" },
+];
+
+app.use((req, res: ServerResponse, next) => {
+  const { pathOnly } = getPathAndQuery(req.url ?? "/");
+  const page = VIEW_PAGES.find((p) => pathOnly === `${p.path}/` || pathOnly === p.path);
+  const assetOf = VIEW_PAGES.find((p) => pathOnly === `/__dev/${p.name}.js` || pathOnly === `/__dev/${p.name}.css`);
+  if (page === undefined && assetOf === undefined) { next(); return; }
   if (!isTrustedPeer(req)) { res.statusCode = 404; res.end("Not found"); return; }
-  if (asset === null) {
+  if (page !== undefined) {
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.end(astViewShell());
+    res.end(viewShell(page.name, page.title, page.root));
     return;
   }
-  viewBundle()
+  const asset = pathOnly.endsWith(".js") ? "js" : "css";
+  viewBundle(assetOf!.name)
     .then((bundle) => {
       res.setHeader("Content-Type", asset === "js" ? "text/javascript; charset=utf-8" : "text/css; charset=utf-8");
       res.end(bundle[asset]);
     })
     .catch((error: unknown) => {
       res.statusCode = 500;
-      res.end(`/* AST view bundle failed: ${reasonOf(error).reason} */`);
+      res.end(`/* ${assetOf!.title} bundle failed: ${reasonOf(error).reason} */`);
     });
 });
 
 // Serve the dev-only browser modules (localhost; never part of published output).
-// Each is authored in strict TS under scripts/dev/ and type-stripped on the fly by
+// Each is authored in strict TS under src/dev/ and type-stripped on the fly by
 // esbuild so the browser gets plain JS. The name is matched against an allowlist
 // rather than joined into a path, so this route can never read outside the set.
-const DEV_MODULES: ReadonlySet<string> = new Set(["style-ui", "theme-ui", "source-edit", "build-status", "live-update"]);
+const DEV_MODULES: ReadonlySet<string> = new Set(["style-ui", "theme-ui", "source-edit", "build-status", "live-update", "page-debug"]);
 const DEV_MODULE_RE = /^\/__dev\/([a-z\d-]+)\.js$/;
 
 // Every module is bundled, not only type-stripped: they share code
-// (scripts/dev/icons.ts, MathLive, scripts/build/source-span.ts), and a
+// (src/dev/icons.ts, MathLive, src/build/source-span.ts), and a
 // stripped module that imports anything fails in the browser as a classic
 // script ("Cannot use import statement outside a module").
 const compileDevModule = async (modulePath: string): Promise<string> => {
   const result = await esbuild.build({
     entryPoints: [modulePath], bundle: true, write: false, format: "iife", target: "es2020", logLevel: "silent",
+    // A stylesheet a module imports (page-debug.ts, the perf HUD's) arrives as its text, for the module to add.
+    loader: { ".css": "text" },
   });
   return result.outputFiles[0]?.text ?? "";
 };
@@ -1579,7 +1869,7 @@ app.use((req, res: ServerResponse, next) => {
   const { pathOnly } = getPathAndQuery(req.url ?? "/");
   const name = DEV_MODULE_RE.exec(pathOnly)?.[1];
   if (name === undefined || !DEV_MODULES.has(name)) { next(); return; }
-  const modulePath = path.join(PROJECT_ROOT, "scripts", "dev", `${name}.ts`);
+  const modulePath = path.join(PROJECT_ROOT, "src", "dev", `${name}.ts`);
   if (!isTrustedPeer(req) || !fs.existsSync(modulePath)) {
     res.statusCode = 404; res.end("Not found"); return;
   }
@@ -1595,10 +1885,14 @@ app.use((req, res: ServerResponse, next) => {
 });
 
 // /__dev/symbol-arena/ — each snippet drawn as LaTeX, KaTeX and in the rule
-// editor, side by side (scripts/symbol-arena/, generated by `just symbol-arena`).
+// editor, side by side (src/symbol-arena/, generated by `just symbol-arena`).
 const arenaOptions = { root: PROJECT_ROOT, trusted: isTrustedPeer, compile: compileDevModule };
 app.use((req, res: ServerResponse, next) => {
-  void handleArena(arenaOptions, req, res).then((handled) => { if (!handled) next(); });
+  // A rejection here was unhandled, and Node exits on one: answer 500 instead.
+  handleArena(arenaOptions, req, res).then((handled) => { if (!handled) next(); }, (error: unknown) => {
+    console.error("[symbol-arena]", error);
+    if (res.headersSent) {res.destroy();} else { res.statusCode = 500; res.end("Arena error"); }
+  });
 });
 
 app.use(serveStatic(ROOT));

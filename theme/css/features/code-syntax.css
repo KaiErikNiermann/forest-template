@@ -30,6 +30,23 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* Centre the box on the code's cap band. Without the trim the box is the
+   font's ascent and descent, rounded per engine: Chromium at a 1.15 device
+   pixel ratio drew 4.4 device px above the capitals and 8.1 below the baseline
+   (a chin), Firefox 5.6 and 6.9. Trimmed, both measured equal to 0.02 px, and
+   the padding keeps the box its old height (21 CSS px at 16px prose). */
+@supports (text-box: trim-both cap alphabetic) {
+  code {
+    text-box: trim-both cap alphabetic;
+    padding-block: 0.32em;
+  }
+
+  pre code {
+    text-box: normal;
+    padding-block: 0;
+  }
+}
+
 /* A drawing that is a block of its own (\infrule, \texmath …): the wrapper that
    carries its source span. The image's margins collapse through it, so the
    layout is the image's alone. Not when hidden: an author display beats the

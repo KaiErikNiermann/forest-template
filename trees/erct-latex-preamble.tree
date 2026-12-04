@@ -83,23 +83,25 @@
   \providecommand{\LM}{\operatorname{\textrm{LM}}}
   \providecommand{\LC}{\operatorname{\textrm{LC}}}
   \providecommand{\multideg}{\operatorname{\textrm{multideg}}}
-  \providecommand{\Mod}{\operatorname*{\textbf{Mod}}}
-  \providecommand{\Set}{\operatorname*{\textbf{Set}}}
-  \providecommand{\End}{\operatorname*{\textbf{End}}}
-  \providecommand{\Aut}{\operatorname*{\textbf{Aut}}}
-  \providecommand{\Ab}{\operatorname*{\textbf{Ab}}}
-  \providecommand{\Vect}{\operatorname*{\textbf{Vect}}}
-  \providecommand{\Grp}{\operatorname*{\textbf{Grp}}}
-  \providecommand{\Ring}{\operatorname*{\textbf{Ring}}}
-  \providecommand{\Top}{\operatorname*{\textbf{Top}}}
+  \providecommand{\Mod}{\operatorname*{\mathbf{Mod}}}
+  \providecommand{\Set}{\operatorname*{\mathbf{Set}}}
+  \providecommand{\End}{\operatorname*{\mathbf{End}}}
+  \providecommand{\Aut}{\operatorname*{\mathbf{Aut}}}
+  \providecommand{\Ab}{\operatorname*{\mathbf{Ab}}}
+  \providecommand{\Vect}{\operatorname*{\mathbf{Vect}}}
+  \providecommand{\Grp}{\operatorname*{\mathbf{Grp}}}
+  \providecommand{\Ring}{\operatorname*{\mathbf{Ring}}}
+  \providecommand{\Top}{\operatorname*{\mathbf{Top}}}
   \providecommand{\cobs}{\operatorname{\textrm{obs}}}
   \providecommand{\csec}{\operatorname{\textrm{sec}}}
   \providecommand{\cpc}{\operatorname{\textrm{pc}}}
   \providecommand{\im}{\operatorname*{\textrm{im}}}
   \providecommand{\Fix}{\operatorname*{\textrm{Fix}}}
+  \providecommand{\fix}{\operatorname*{\textrm{fix}}}
   \providecommand{\Cl}{\operatorname*{\textrm{Cl}}}
   \providecommand{\Cn}{\operatorname*{\textrm{Cn}}}
   \providecommand{\Pow}{\operatorname*{\mathcal{P}}}
+  \providecommand{\Borel}{\operatorname*{\mathcal{B}}}
   \providecommand{\Gal}{\operatorname*{\textrm{Gal}}}
   \providecommand{\ann}{\operatorname*{\textrm{ann}}}
   \providecommand{\conv}{\operatorname*{\textrm{conv}}}
@@ -350,6 +352,94 @@
   \usepackage[cal=cm]{mathalpha} % force \mathcal to CM-style callig
 
   \newcommand{\cf}[1]{\texttt{#1}}
+% The infrules environment \infrule sets its rules in: VERBATIM COPY of
+% tex/infrules.sty between its markers; `just infrules-check' diffs the two.
+% >>> infrules
+\ExplSyntaxOn
+\bool_new:N \l__infrules_frame_bool
+\tl_new:N \l__infrules_caption_tl
+\tl_new:N \l__infrules_at_tl
+\tl_new:N \l__infrules_form_tl
+\tl_new:N \l__infrules_form_at_tl
+\keys_define:nn { infrules }
+  {
+    frame .bool_set:N = \l__infrules_frame_bool ,
+    frame .default:n = true ,
+    frame .initial:n = true ,
+    caption .tl_set:N = \l__infrules_caption_tl ,
+    at .choices:nn = { left , center , right }
+      { \tl_set_eq:NN \l__infrules_at_tl \l_keys_choice_tl } ,
+    at .initial:n = center ,
+    form .tl_set:N = \l__infrules_form_tl ,
+    form-at .choices:nn = { left , right }
+      { \tl_set_eq:NN \l__infrules_form_at_tl \l_keys_choice_tl } ,
+    form-at .initial:n = right ,
+  }
+\NewDocumentCommand \rulefig { m } { \keys_set:nn { infrules } {#1} }
+\cs_new_protected:Npn \__infrules_inner:n #1
+  {
+    \tl_if_blank:VF \l__infrules_form_tl
+      {
+        \noindent
+        \str_if_eq:VnT \l__infrules_form_at_tl { right } { \hfill }
+        \fbox { $ \; \l__infrules_form_tl \; $ }
+        \par \nointerlineskip \smallskip
+      }
+    \begin{mathpar} #1 \end{mathpar}
+    \tl_if_blank:VF \l__infrules_caption_tl
+      {
+        \par \smallskip
+        \bool_if:NT \l__infrules_frame_bool { \hrule height 0.4pt \relax \smallskip }
+        {
+          \str_case:Vn \l__infrules_at_tl
+            { { left } { \raggedright } { center } { \centering } { right } { \raggedleft } }
+          \footnotesize \scshape \l__infrules_caption_tl \par
+        }
+      }
+  }
+% The frame: a 0.5pt box the width of the line, 2mm in from its sides,
+% 2.5mm from the top and 1.5mm from the bottom (tcs-rules.sty's rulebox,
+% without tcolorbox, which would load pgf into every rule figure).
+\cs_new_protected:Npn \__infrules_typeset:n #1
+  {
+    \bool_if:NTF \l__infrules_frame_bool
+      {
+        \par \noindent
+        \group_begin:
+        \dim_set:Nn \fboxrule { 0.5pt }
+        \dim_set:Nn \fboxsep { 0pt }
+        \fbox
+          {
+            \hspace* { 2mm }
+            \begin{minipage} { \dim_eval:n { \linewidth - 4mm - 1pt } }
+              \dim_set:Nn \fboxsep { 3pt }
+              \vspace* { 2.5mm }
+              \__infrules_inner:n {#1}
+              \vspace* { 1.5mm }
+            \end{minipage}
+            \hspace* { 2mm }
+          }
+        \group_end:
+        \par
+      }
+      { \__infrules_inner:n {#1} }
+  }
+\cs_new_protected:Npn \__infrules_split:w \rulefig #1 #2 \q_stop
+  { \keys_set:nn { infrules } {#1} \__infrules_typeset:n {#2} }
+% Without \rulefig the rules are set as before: bare mathpar, no frame.
+\NewDocumentEnvironment { infrules } { +b }
+  {
+    \group_begin:
+    \tl_set:Nn \l_tmpa_tl {#1}
+    \tl_trim_spaces:N \l_tmpa_tl
+    \exp_args:NV \tl_if_head_eq_meaning:nNTF \l_tmpa_tl \rulefig
+      { \exp_last_unbraced:NV \__infrules_split:w \l_tmpa_tl \q_stop }
+      { \begin{mathpar} #1 \end{mathpar} }
+    \group_end:
+  }
+  { }
+\ExplSyntaxOff
+% <<< infrules
   \stopverb
  \latex-preamble/operators
 }
@@ -373,6 +463,17 @@
   \usepackage{centernot}
   % \usepackage[cal=cm]{mathalpha} % force \mathcal to CM-style callig
   \usepackage{simplebnf}
+  % ::= with each of its four dots centred on a bar of the equals sign (Euler):
+  % the bars' centres are 0.3475em and 0.1516em above the baseline, the
+  % period's 0.0424em, so the dots rise 0.3051em and 0.1092em. The grammar
+  % editor draws the same symbol from the same numbers
+  % (src/dev/source-edit/grammar.ts, DEFEQ; a test compares the two).
+  \newcommand{\bnfdot}[1]{\raisebox{#1}{\makebox[0.11em]{$.$}}}
+  \newcommand{\bnfdotpair}{\rlap{\bnfdot{0.3051em}}\bnfdot{0.1092em}}
+  \newcommand{\bnfdefeq}{\mathrel{\bnfdotpair\kern0.05em\bnfdotpair\kern0.04em{=}}}
+  % := in a grammar the same way: one column of dots on the bars (mathtools defines
+  % \coloneqq at \begin{document}, so this replaces it then).
+  \AtBeginDocument{\def\coloneqq{\mathrel{\bnfdotpair\kern0.04em{=}}}}
   \stopverb
  \latex-preamble/operators
 }

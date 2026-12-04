@@ -12,7 +12,7 @@
     "skipLibCheck": true,
     "resolveJsonModule": true
   },
-  "include": ["server.ts", "scripts/**/*.ts"],
-  "comment": "scripts/dev is browser code (DOM lib) — typechecked via scripts/dev/tsconfig.json, not this Node program",
-  "exclude": ["scripts/dev/**"]
+  "include": ["server.ts", "src/**/*.ts"],
+  "comment": "src/dev is browser code (DOM lib) — typechecked via src/dev/tsconfig.json, not this Node program",
+  "exclude": ["src/dev/**"]
 }

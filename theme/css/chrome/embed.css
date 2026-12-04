@@ -1,6 +1,6 @@
 /*
  * A tree page opened with `?embed`, as the flow board's tree nodes show it. The
- * head bootstrap (scripts/build/render/shell.ts) sets `data-embed` on the root
+ * head bootstrap (src/build/render/shell.ts) sets `data-embed` on the root
  * before first paint, so the page shows only its article: no page controls, no
  * Home header, no table of contents (in-flow or floating), no backmatter, and
  * no command palette of its own (the board has one).

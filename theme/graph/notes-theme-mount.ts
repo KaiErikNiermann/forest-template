@@ -9,6 +9,7 @@
  *   - call `ForesterGraphView.mountGraph(...)`,
  *   - on theme toggle, call `handle.setTheme(...)`.
  */
+import { focusNode } from "./focus";
 import { buildNotesTheme, detectMode } from "./notes-theme";
 
 declare global {
@@ -98,9 +99,14 @@ const main = async (): Promise<void> => {
     theme: buildNotesTheme(detectMode()),
     focus,
     onNodeClick: (node: { id: string }) => {
-      window.location.href = `/notes/${node.id}/`;
+      // The dev server's split view keeps the click in the split (it cancels the event); anywhere else it opens the tree.
+      const proceed = window.dispatchEvent(new CustomEvent("forester:graph-node-click", { cancelable: true, detail: { tree: node.id } }));
+      if (proceed) window.location.href = `/notes/${node.id}/`;
     },
   });
+
+  // The renderer highlights `focus` but does not mark or centre it (focus.ts).
+  if (focus !== undefined) focusNode(root, focus);
 
   // Re-skin when the site's theme toggles. We listen on a `data-theme`
   // mutation rather than the toggle button so it works regardless of how

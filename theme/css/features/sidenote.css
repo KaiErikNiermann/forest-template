@@ -1,0 +1,32 @@
+/*
+ * A side note (the \sidenote macro): a flat light-gray block with a uniform
+ * inset and rounded corners, no header and no border. The box is the same shape
+ * as a display-math block (features/math.css): same radius, inset and outer
+ * margin, with a fill in place of the hairline.
+ */
+
+.sidenote {
+  margin-block: var(--block-frame-margin);
+  border-radius: var(--radius);
+  padding: var(--block-frame-inset);
+  background-color: var(--sidenote-bg);
+
+  /* Floats and wide children stay inside the fill. */
+  display: flow-root;
+}
+
+/* The inset is the padding alone, so it stays uniform: the first and last child
+   of the note must not add their own outer margin (a paragraph's trailing 1em,
+   a display formula's 1.15em). PC-2 would put the separation on the container
+   as a flex gap, but the note holds arbitrary tree HTML (display math, lists,
+   floats) whose layout a flex context would change, and margin-trim is
+   Safari-only. Same trade as .symref-preview (features/symref.css). */
+/* nosemgrep: pc2-margin-undo-selector */
+.sidenote > :first-child {
+  margin-block-start: 0;
+}
+
+/* nosemgrep: pc2-margin-undo-selector */
+.sidenote > :last-child {
+  margin-block-end: 0;
+}

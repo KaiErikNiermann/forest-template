@@ -1,0 +1,233 @@
+/*
+ * Twoslash blocks: code the build type-checked (src/build/stages/twoslash.ts),
+ * drawn by Shiki with @shikijs/twoslash's rich renderer. This file is the whole of
+ * their style, written against the theme's tokens: the package's own stylesheet is
+ * not imported, because its `!important` padding in a lower layer would beat ours
+ * and its popups hide with opacity only (see the display rule below).
+ *
+ * The popups are `position: fixed`, placed by theme/dev/javascript-source/
+ * twoslash.ts when a name is hovered, so no ancestor's overflow clips them and
+ * none widens the page; the script only sets left and top.
+ *
+ * Emphasis is a flat tint, never a one-edge border or an underline: an error is
+ * a tinted name and a tinted line.
+ */
+
+/* Token colours: Shiki writes both themes' colours onto each span as custom
+   properties, and the theme's colour-scheme picks one. */
+pre.twoslash span[style*="--shiki-light"] {
+  color: light-dark(var(--shiki-light), var(--shiki-dark));
+}
+
+/* ---------- hover ---------- */
+
+pre.twoslash .twoslash-hover {
+  border-radius: var(--radius-xs);
+  cursor: help;
+}
+
+pre.twoslash .twoslash-hover:hover,
+pre.twoslash .twoslash-hover.is-open {
+  background-color: var(--surface-hover);
+}
+
+pre.twoslash .twoslash-popup-container {
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: min(var(--twoslash-popup-max), 100vi - 2rem);
+  background: var(--bg-color);
+  color: var(--text-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--twoslash-popup-size);
+  line-height: 1.45;
+  font-weight: 400;
+  text-align: start;
+  white-space: normal;
+  cursor: auto;
+}
+
+/* The package hides a popup with `opacity: 0` and keeps it in layout, so a page
+   with a hundred names is as wide as the widest popup. Out of layout instead. */
+pre.twoslash .twoslash-hover:not(:hover, .is-open) > .twoslash-popup-container {
+  display: none;
+}
+
+/* The signature: a code element inside code, without the inline-code box. */
+pre.twoslash .twoslash-popup-code {
+  display: block;
+  padding: var(--twoslash-popup-pad);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.twoslash .twoslash-popup-docs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--twoslash-popup-gap);
+  padding: var(--twoslash-popup-pad);
+  border-block-start: var(--border-hairline);
+  color: var(--muted-color);
+  font-family: var(--body-font-stack);
+  font-size: var(--twoslash-docs-size);
+  overflow-wrap: anywhere;
+}
+
+pre.twoslash .twoslash-popup-docs :is(p, ul, ol) {
+  margin: 0;
+}
+
+pre.twoslash .twoslash-popup-docs code {
+  font-size: inherit;
+}
+
+pre.twoslash .twoslash-popup-docs-tags {
+  gap: 0;
+}
+
+pre.twoslash .twoslash-popup-docs-tag-name {
+  margin-inline-end: 0.5em;
+  font-family: var(--code-font-stack);
+}
+
+pre.twoslash .twoslash-popup-arrow {
+  display: none;
+}
+
+/* ---------- diagnostics, queries, tags ---------- */
+
+pre.twoslash .twoslash-error {
+  border-radius: var(--radius-xs);
+  background-color: color-mix(in srgb, var(--error-ink) 18%, transparent);
+}
+
+pre.twoslash .twoslash-error.twoslash-error-level-warning {
+  background-color: color-mix(in srgb, var(--warning-ink) 18%, transparent);
+}
+
+pre.twoslash .twoslash-meta-line {
+  display: block;
+  box-sizing: border-box;
+  inline-size: max-content;
+  min-inline-size: 100%;
+  max-inline-size: 100%;
+  margin-block: 0.2em;
+  padding: var(--twoslash-popup-pad);
+  border-radius: var(--radius-sm);
+  font-family: var(--body-font-stack);
+  font-size: var(--twoslash-popup-size);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.twoslash .twoslash-error-line {
+  background-color: color-mix(in srgb, var(--error-ink) 10%, transparent);
+  color: var(--error-ink);
+}
+
+pre.twoslash .twoslash-error-line.twoslash-error-level-warning {
+  background-color: color-mix(in srgb, var(--warning-ink) 10%, transparent);
+  color: var(--warning-ink);
+}
+
+/* `^?` under a name: the type stays on the page, in the flow, under its line. */
+pre.twoslash .twoslash-query-line .twoslash-popup-container {
+  position: static;
+  max-inline-size: 100%;
+  margin-block: 0.2em;
+}
+
+pre.twoslash .twoslash-tag-line {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  background-color: color-mix(in srgb, var(--link-color) 10%, transparent);
+  color: var(--link-color);
+}
+
+pre.twoslash .twoslash-tag-line.twoslash-tag-error-line {
+  background-color: color-mix(in srgb, var(--error-ink) 10%, transparent);
+  color: var(--error-ink);
+}
+
+pre.twoslash .twoslash-tag-line.twoslash-tag-warn-line {
+  background-color: color-mix(in srgb, var(--warning-ink) 10%, transparent);
+  color: var(--warning-ink);
+}
+
+pre.twoslash .twoslash-tag-line.twoslash-tag-annotate-line {
+  background-color: color-mix(in srgb, var(--success-color) 10%, transparent);
+  color: var(--success-color);
+}
+
+pre.twoslash .twoslash-tag-icon {
+  inline-size: 1.1em;
+  flex: none;
+}
+
+pre.twoslash .twoslash-highlighted {
+  border-radius: var(--radius-sm);
+  background-color: var(--highlight-color);
+}
+
+/* ---------- completions (`// ^|`) ---------- */
+
+pre.twoslash .twoslash-completion-cursor {
+  position: relative;
+}
+
+pre.twoslash .twoslash-completion-list {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 0.25em;
+  box-sizing: border-box;
+  inline-size: 15rem;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0.25em;
+  list-style: none;
+  background: var(--bg-color);
+  border: var(--border-hairline);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-popover);
+  font-family: var(--body-font-stack);
+  font-size: var(--twoslash-popup-size);
+}
+
+pre.twoslash .twoslash-completion-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  overflow: hidden;
+}
+
+pre.twoslash .twoslash-completions-unmatched {
+  color: var(--muted-color);
+}
+
+pre.twoslash .twoslash-completion-list .deprecated {
+  text-decoration: line-through;
+  opacity: 0.5;
+}
+
+pre.twoslash .twoslash-completions-icon {
+  inline-size: 1em;
+  flex: none;
+  color: var(--muted-color);
+}

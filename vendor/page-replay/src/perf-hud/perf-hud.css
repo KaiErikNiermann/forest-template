@@ -1,0 +1,72 @@
+/* Performance overlay (perf-hud.ts): fixed over the viewport's top-start corner, never taking
+   pointer input, in the dense monospace of a frame-time HUD. One hue per row kind, as in
+   MangoHud. Every value is an --hud-* input: rebind them to the project's tokens in one place.
+   The overlay must sit above the page's own stacking contexts: give the page root
+   `isolation: isolate` (or put the overlay outside it) rather than raising --hud-z. */
+
+@layer components {
+  .perf-hud {
+    --hud-bg: rgb(10 12 16 / 78%);
+    --hud-value: #e9ecf1;
+    --hud-note: #8d96a3;
+    --hud-fps: #e3b261;
+    --hud-cpu: #79c0ff;
+    --hud-gpu: #7ee787;
+    --hud-ram: #ff9bd2;
+    --hud-app: #c3c8d0;
+    --hud-line: #e3b261;
+    --hud-budget: rgb(126 231 135 / 45%);
+    --hud-font: ui-monospace, "IBM Plex Mono", "Fira Code", monospace;
+    --hud-size: 0.75rem;
+    --hud-leading: 1.25;
+    --hud-radius: 7px;
+    --hud-w: min(19rem, 100vw - 16px);
+    --hud-inset: 8px;
+    --hud-pad: 8px 10px;
+    --hud-gap: 2px 10px;
+    --hud-graph-h: 44px;
+    --hud-z: 1;
+
+    background: var(--hud-bg);
+    border-radius: var(--hud-radius);
+    box-sizing: border-box;
+    color: var(--hud-value);
+    display: grid;
+    font-family: var(--hud-font);
+    font-size: var(--hud-size);
+    font-variant-numeric: tabular-nums;
+    gap: var(--hud-gap);
+    grid-template-columns: max-content minmax(0, 1fr);
+    inline-size: var(--hud-w);
+    inset-block-start: var(--hud-inset);
+    inset-inline-start: var(--hud-inset);
+    line-height: var(--hud-leading);
+    padding: var(--hud-pad);
+    pointer-events: none;
+    position: fixed;
+    z-index: var(--hud-z);
+  }
+
+  .perf-hud[hidden] {
+    display: none;
+  }
+
+  .perf-hud-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .perf-hud-note { color: var(--hud-note); }
+  .perf-hud-fps { color: var(--hud-fps); }
+  .perf-hud-cpu { color: var(--hud-cpu); }
+  .perf-hud-gpu { color: var(--hud-gpu); }
+  .perf-hud-ram { color: var(--hud-ram); }
+  .perf-hud-app { color: var(--hud-app); }
+
+  .perf-hud-graph {
+    block-size: var(--hud-graph-h);
+    grid-column: 1 / -1;
+    inline-size: 100%;
+  }
+}

@@ -1,0 +1,4 @@
+{
+  "extends": "../ast-view/tsconfig.json",
+  "include": ["*.ts", "*.svelte", "../ast-view/globals.d.ts"]
+}

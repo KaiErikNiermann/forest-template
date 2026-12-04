@@ -1,7 +1,7 @@
 /**
  * The KaTeX configuration, in one place.
  *
- * Math is rendered at BUILD time (scripts/build/render/math.ts), so a page
+ * Math is rendered at BUILD time (src/build/render/math.ts), so a page
  * paints finished formulas; a malformed one renders as KaTeX's inline error,
  * which the katex-check gate fails the build on. The browser still runs
  * auto-render for math in content that did not come through the build (a
@@ -10,9 +10,9 @@
  * Three consumers therefore need byte-identical settings, or the gate would
  * bless math the renderer rejects (and vice versa):
  *
- *   - scripts/build/render/math.ts             — the real render, at build time
+ *   - src/build/render/math.ts             — the real render, at build time
  *   - theme/dev/javascript-source/forester.ts  — auto-render, for injected content
- *   - scripts/build/stages/katex-check.ts      — the build-time gate
+ *   - src/build/stages/katex-check.ts      — the build-time gate
  *
  * This module has no imports precisely so both can use it: one is bundled for
  * the browser by esbuild, the other runs under tsx in Node.
@@ -78,6 +78,20 @@ export type StrictAction = "ignore" | "warn" | "error";
  */
 export const katexStrict = (errorCode: string): StrictAction =>
   errorCode === "htmlExtension" ? "ignore" : "warn";
+
+/**
+ * The options a formula is drawn with at build time (src/build/render/math.ts), and by the
+ * dev page when it draws a just-written formula before the rebuild (src/dev/source-edit/math.ts),
+ * which passes the forest's own macros as `extra` since forester has not expanded them there.
+ * The macros object is fresh per call: KaTeX records a formula's \def's in it.
+ */
+export const katexOptions = (display: boolean, extra: Readonly<Record<string, string>> = {}) => ({
+  displayMode: display,
+  macros: { ...extra, ...KATEX_MACROS },
+  trust: katexTrust,
+  strict: katexStrict,
+  throwOnError: false,
+});
 
 /**
  * Split a text run into its math spans, the way auto-render does: scan left to

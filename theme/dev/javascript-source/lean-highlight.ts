@@ -24,11 +24,12 @@ import {
   type ThemedToken,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { LEAN_LANGUAGE_NAMES } from "./code-languages";
 import leanGrammar from "../../../highlight/lean4/lean4.json";
 import leanMarkdownGrammar from "../../../highlight/lean4/lean4-markdown.json";
 
 /** Language names (from `language-…` classes) that this module highlights. */
-export const LEAN_LANGUAGES: ReadonlySet<string> = new Set(["lean", "lean4"]);
+export const LEAN_LANGUAGES: ReadonlySet<string> = new Set(LEAN_LANGUAGE_NAMES);
 
 const THEME_NAME = "notes-css-vars";
 const VAR_PREFIX = "--shiki-";

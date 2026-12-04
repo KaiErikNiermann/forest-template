@@ -21,9 +21,10 @@
   import { onMount } from "svelte";
   import { entryLabel, type ForestEntry } from "../dev/javascript-source/forest-entry";
   import AnchorNode from "./AnchorNode.svelte";
-  import { setBoard, treeActions, type BoardNode } from "./board";
+  import { setBoard, treeActions, type BoardNode, type TreeFlowNode } from "./board";
   import { watchDwell, type Dwell } from "./dwell";
   import LinkPalette from "./LinkPalette.svelte";
+  import { loadBoard, saveBoard, SIDE_IDS, storageKey, type SavedBoard } from "./persist";
   import Toolbar from "./Toolbar.svelte";
   import TreeNode from "./TreeNode.svelte";
 
@@ -41,7 +42,7 @@
   const RING_AFTER = { share: 0.25, max: 250 } as const;
   /**
    * The delay, in ms, set by the dev panel's "Edge drop" slider
-   * (scripts/dev/theme-ui.ts, RANGES), 0 to 3000; 0 drops the edge on release
+   * (src/dev/theme-ui.ts, RANGES), 0 to 3000; 0 drops the edge on release
    * over empty canvas instead. Read at each drag, so a change applies to the
    * next one.
    */
@@ -56,8 +57,18 @@
       return EDGE_DROP_DEFAULT;
     }
   };
+  /** Window events with the dev server's split view: a tree to show on the board, and the tree chosen on it. */
+  const OPEN_TREE_EVENT = "forester:open-tree";
+  const SELECT_TREE_EVENT = "forester:board-select";
   const ANCHOR_ID = "edge-anchor";
   const ANCHOR_SIZE = 10;
+
+  /** Edits settle this long (ms) before the board is written to storage. */
+  const SAVE_AFTER = 300;
+  const BOARD_KEY = storageKey(window.location.pathname);
+  /** Read once, up front: the view can then start where it was left. */
+  const saved = loadBoard(BOARD_KEY);
+  const initialViewport = saved?.viewport ?? { x: 0, y: 0, zoom: 1 };
 
   const nodeTypes: NodeTypes = { tree: TreeNode, anchor: AnchorNode };
   const flow = useSvelteFlow<BoardNode>();
@@ -90,6 +101,78 @@
   const byRoute = new Map<string, ForestEntry>();
 
   const nodeId = (uri: string): string => `tree-${uri}`;
+  const edgeId = (from: string, to: string): string => `e-${from}-${to}`;
+
+  /** Whether the saved board has been put back; nothing is saved before, or the empty start would overwrite it. */
+  let restored = false;
+
+  const treeNode = (uri: string, entry: ForestEntry, position: XYPosition, width: number, height: number): TreeFlowNode => ({
+    id: nodeId(uri),
+    type: "tree",
+    position,
+    width,
+    height,
+    dragHandle: ".tree-node__bar",
+    data: { uri, label: entryLabel(entry), route: entry.route },
+  });
+
+  /** The saved board's trees that still exist, and the edges between them. */
+  const restore = (board: SavedBoard): void => {
+    const restoredNodes = board.nodes.flatMap((n) => {
+      const entry = byUri.get(n.uri);
+      return entry ? [treeNode(n.uri, entry, { x: n.x, y: n.y }, n.width, n.height)] : [];
+    });
+    const present = new Set(restoredNodes.map((n) => n.id));
+    nodes = restoredNodes;
+    edges = board.edges
+      .filter((e) => present.has(nodeId(e.source)) && present.has(nodeId(e.target)))
+      .map((e) => ({
+        id: edgeId(nodeId(e.source), nodeId(e.target)),
+        source: nodeId(e.source),
+        sourceHandle: e.sourceHandle,
+        target: nodeId(e.target),
+        targetHandle: e.targetHandle,
+      }));
+  };
+
+  const treeOf = (id: string): string | null => {
+    const node = nodes.find((n) => n.id === id);
+    return node?.type === "tree" ? node.data.uri : null;
+  };
+
+  const snapshot = (): SavedBoard => ({
+    nodes: nodes.flatMap((n) =>
+      n.type === "tree"
+        ? [{ uri: n.data.uri, x: n.position.x, y: n.position.y, width: n.width ?? n.measured?.width ?? NODE_W, height: n.height ?? n.measured?.height ?? NODE_H }]
+        : [],
+    ),
+    edges: edges.flatMap((e) => {
+      const source = treeOf(e.source);
+      const target = treeOf(e.target);
+      const sourceHandle = SIDE_IDS.find((s) => s === e.sourceHandle);
+      const targetHandle = SIDE_IDS.find((s) => s === e.targetHandle);
+      return source && target && sourceHandle && targetHandle ? [{ source, target, sourceHandle, targetHandle }] : [];
+    }),
+    viewport: flow.getViewport(),
+  });
+
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  const saveNow = (): void => {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (restored) saveBoard(BOARD_KEY, snapshot());
+  };
+  const saveSoon = (): void => {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, SAVE_AFTER);
+  };
+
+  // Any change to the nodes or edges (a drag, a resize, a link, a delete) queues a save.
+  $effect(() => {
+    void nodes;
+    void edges;
+    saveSoon();
+  });
 
   const placeBeside = (fromId: string): XYPosition | null => {
     const from = flow.getNode(fromId);
@@ -130,7 +213,7 @@
 
   const connect = (from: string, fromHandle: string, to: string, toHandle: string): void => {
     if (from === to || edges.some((e) => e.source === from && e.target === to)) return;
-    edges = [...edges, { id: `e-${from}-${to}`, source: from, sourceHandle: fromHandle, target: to, targetHandle: toHandle }];
+    edges = [...edges, { id: edgeId(from, to), source: from, sourceHandle: fromHandle, target: to, targetHandle: toHandle }];
   };
 
   interface OpenOptions {
@@ -152,18 +235,7 @@
         (at ? placeWithHandleAt(at.point, at.side) : null) ??
         (from === undefined ? null : placeBeside(from)) ??
         placeInView();
-      nodes = [
-        ...nodes,
-        {
-          id,
-          type: "tree",
-          position,
-          width: NODE_W,
-          height: NODE_H,
-          dragHandle: ".tree-node__bar",
-          data: { uri, label: entryLabel(entry), route: entry.route },
-        },
-      ];
+      nodes = [...nodes, treeNode(uri, entry, position, NODE_W, NODE_H)];
     }
     if (from !== undefined) {
       const toSide = at && isNew ? at.side : sideFacing(from, flow.getNode(id)?.position ?? { x: 0, y: 0 });
@@ -179,6 +251,9 @@
     treeAt: (pathname) => byRoute.get(pathname),
     setMoving: (value) => {
       moving = value;
+    },
+    selectTree: (uri) => {
+      selectOnly(nodeId(uri));
     },
   });
 
@@ -298,6 +373,57 @@
     moving = false;
   };
 
+  const selectOnly = (id: string): void => {
+    nodes = nodes.map((n) => (n.selected === (n.id === id) ? n : { ...n, selected: n.id === id }));
+  };
+
+  /**
+   * Put the tree's card on the board if it is not there, centred and the only
+   * one selected; nothing happens for a tree the forest does not have. A card
+   * that is already the selected one is left as it is, so a view that follows
+   * another by calling this does not pull the board back each time.
+   */
+  const showTree = (uri: string): void => {
+    if (!byUri.has(uri)) return;
+    const id = nodeId(uri);
+    if (nodes.some((n) => n.id === id && n.selected === true)) return;
+    openTree(uri);
+    selectOnly(id);
+  };
+
+  /** A tree asked for before the forest's tree list had loaded, shown once it has. */
+  let requestedEarly: string | null = null;
+
+  /** `?tree=<address>` (a link from another view of the tree, TASK-1.31.3), or a tree asked for before the list loaded: show it. */
+  const showRequested = (): void => {
+    const uri = requestedEarly ?? new URLSearchParams(window.location.search).get("tree");
+    if (uri !== null) showTree(uri);
+  };
+
+  // The dev server's split view puts the board beside a tree's document and keeps the two on one
+  // tree (src/dev/source-edit/pane.ts): it asks the board to show a tree with a window event,
+  // and is told with another which tree was chosen here.
+  onMount(() => {
+    const onOpen = (event: Event): void => {
+      const uri = (event as CustomEvent<{ tree: string }>).detail.tree;
+      if (byUri.size === 0) requestedEarly = uri;
+      else showTree(uri);
+    };
+    window.addEventListener(OPEN_TREE_EVENT, onOpen);
+    return () => {
+      window.removeEventListener(OPEN_TREE_EVENT, onOpen);
+    };
+  });
+
+  let announced: string | null = null;
+  $effect(() => {
+    const chosen = nodes.find((n) => n.type === "tree" && n.selected === true);
+    const uri = chosen?.type === "tree" ? chosen.data.uri : null;
+    if (uri === null || uri === announced) return;
+    announced = uri;
+    window.dispatchEvent(new CustomEvent(SELECT_TREE_EVENT, { detail: { tree: uri } }));
+  });
+
   // ---- the tree list ---------------------------------------------------------
 
   onMount(() => {
@@ -313,7 +439,10 @@
           byRoute.set(entry.route, entry);
         }
         entries = list;
+        if (saved) restore(saved);
+        restored = true;
         if (palette) palette.data = treeActions(list, (uri) => { openTree(uri); });
+        showRequested();
       })
       .catch((error: unknown) => {
         loadError = error instanceof Error ? error.message : String(error);
@@ -325,7 +454,21 @@
   };
   const endMove = (): void => {
     moving = false;
+    saveSoon();
   };
+
+  // A reload or close can come before the debounce: write then.
+  onMount(() => {
+    const flush = (): void => {
+      if (saveTimer !== undefined) saveNow();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", flush);
+    };
+  });
 </script>
 
 <div class="flow-page" class:moving>
@@ -333,6 +476,7 @@
     bind:nodes
     bind:edges
     {nodeTypes}
+    {initialViewport}
     connectionMode={ConnectionMode.Loose}
     deleteKey={["Delete", "Backspace"]}
     minZoom={0.1}

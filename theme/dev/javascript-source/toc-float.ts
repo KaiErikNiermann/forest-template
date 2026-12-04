@@ -151,6 +151,13 @@ export const setupTocFloat = (): void => {
     return free >= rootLengthPx("--toc-float-inline") + rootLengthPx("--toc-handle-hit-inline") + BESIDE_GAP_PX;
   };
 
+  /**
+   * Whether a page menu is open (an element marked `data-page-menu` with
+   * `data-open="true"`, such as the dev settings panel). The panel would sit
+   * over it, so it does not peek then, and opening one closes it.
+   */
+  const menuOpen = (): boolean => document.querySelector('[data-page-menu][data-open="true"]') !== null;
+
   /** Scroll the panel so the current section's entry is in view. */
   const keepCurrentInView = (): void => {
     const current = body.querySelector<HTMLElement>(".link[aria-current]");
@@ -252,7 +259,7 @@ export const setupTocFloat = (): void => {
     clearTimeout(peekTimer);
     peekTimer = window.setTimeout(() => { delete handle.dataset.peek; }, PEEK_MS);
 
-    if (state === "open" || tocOnScreen || !roomBeside()) return;
+    if (state === "open" || tocOnScreen || !roomBeside() || menuOpen()) return;
     show("peek");
     if (!hovering) linger();
   }, { passive: true });
@@ -268,6 +275,10 @@ export const setupTocFloat = (): void => {
     if (beside && !now) hide();
     beside = now;
   });
+
+  // A page menu opening takes the space the panel would cover: close a peek or pinned panel.
+  new MutationObserver(() => { if (menuOpen()) hide(); })
+    .observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-open"] });
 
   document.addEventListener(CURRENT_CHANGE_EVENT, () => {
     if (state !== "closed") keepCurrentInView();

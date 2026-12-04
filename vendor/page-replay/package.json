@@ -1,0 +1,27 @@
+{
+  "name": "@appulsauce/page-replay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./format": {
+      "types": "./dist/format.d.ts",
+      "default": "./dist/format.js"
+    },
+    "./recorder": {
+      "types": "./dist/recorder/index.d.ts",
+      "default": "./dist/recorder/index.js"
+    },
+    "./perf-hud": {
+      "types": "./dist/perf-hud/index.d.ts",
+      "default": "./dist/perf-hud/index.js"
+    },
+    "./perf-hud.css": "./src/perf-hud/perf-hud.css",
+    "./package.json": "./package.json"
+  }
+}

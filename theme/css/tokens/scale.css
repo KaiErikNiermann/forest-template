@@ -7,7 +7,7 @@
  * separate change.
  *
  * The z-index values in particular must not be renumbered casually:
- * scripts/dev/style-ui.ts places its editing overlay at 25, chosen to sit above
+ * src/dev/style-ui.ts places its editing overlay at 25, chosen to sit above
  * .page-controls (20) and below the hover popovers (30), and its comment names
  * those numbers. Changing them here without changing that file puts the dev
  * toolbar underneath the content it edits.
@@ -61,6 +61,52 @@
      column keeps tracking the text and not the reader's default font size. */
   --article-column-w: 44.55em;
 
+  /* A section's text edge: .block's inline-start padding (features/block.css), which
+     the breadcrumb above the title (features/breadcrumb.css) starts from too. */
+  --block-inset-start: 5px;
+
+  /* The caption under a tree's title: its [address] and icon buttons, the same size at every heading level. */
+  --header-caption-size: 0.8125rem;
+  --header-caption-icon: 0.875rem;
+  --header-caption-leading: 1.2;
+  --header-caption-pull: -0.125rem;
+  --header-caption-after: 0.375rem;
+
+  /* The collapsed-tree markers on the right of a summary: the empty-set sign, a ring with a slash, drawn at
+     a fixed size (features/tree-details.css). */
+  --marker-empty: 0.625rem;
+  --marker-empty-end: 0.25rem;
+  --marker-stroke: 1.5px;
+  --marker-empty-radius: 50%;
+  --marker-empty-slash: linear-gradient(to bottom right, transparent calc(50% - var(--marker-stroke) / 2), currentColor calc(50% - var(--marker-stroke) / 2), currentColor calc(50% + var(--marker-stroke) / 2), transparent calc(50% + var(--marker-stroke) / 2));
+
+  /* The TOC's fold chevron (features/toc.css): the button is a 24px target (WCAG 2.2 SC 2.5.8), the chevron's
+     arms a fixed size, like the trees' own carets, at every TOC font size. */
+  --toc-toggle: 1.5rem;
+  --toc-chevron: 0.375rem;
+
+  /* The breadcrumb above a page's title (features/breadcrumb.css): body-size text
+     at an absolute size (above the 12px floor), the gap between its parts, and the
+     longest a parent's title runs before it is cut with an ellipsis. */
+  --breadcrumb-size: 0.875rem;
+  --breadcrumb-gap: 0.375rem;
+  --breadcrumb-parent-max: 16rem;
+
+  /* How tall the list of parents grows before it scrolls, and how wide (the trail,
+     within the window). */
+  --breadcrumb-list-max: min(60vh, 24rem);
+  --breadcrumb-list-wide: min(100%, calc(100vi - 2rem));
+
+  /* The framed block shape shared by display math (features/math.css) and the
+     side note (features/sidenote.css): its outer margin and its inset. */
+  --block-frame-margin: 1.15em;
+  --block-frame-inset: 0.8em 1em;
+
+  /* Two columns (features/columns.css): the gap between them, and the article
+     width under which they stack into one column. */
+  --cols-gap: 1.5rem;
+  --cols-stack-at: 40rem;
+
   /* Stacking order, low to high. */
   --z-under: -1;          /* a surface under its own content, inside an isolated box */
   --z-raised: 1;          /* lifted within its own flow (toolbars, connectors) */
@@ -69,6 +115,15 @@
   --z-popover: 30;        /* hover previews, above the controls */
   --z-modal: 100;         /* the expanded-code modal */
   --z-dev-badge: 30000;   /* localhost-only failure badge, above everything */
+
+  /* The type popups of a Twoslash block (features/twoslash.css). Absolute sizes:
+     a popup sits inside code whose own size is a fraction of the page's, and a
+     relative one would compound with it. The docs line is the 12px floor. */
+  --twoslash-popup-max: 36rem;
+  --twoslash-popup-size: 0.8125rem;
+  --twoslash-docs-size: 0.75rem;
+  --twoslash-popup-pad: 0.375rem 0.625rem;
+  --twoslash-popup-gap: 0.375rem;
 
   /* The floating table of contents (chrome/toc-float.css; toc-float.ts reads
      --toc-float-inline and --toc-handle-hit-inline to decide whether the panel

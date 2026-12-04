@@ -1,0 +1,12 @@
+# Environment of the Python Twoslash miner (see pyright_twoslash/__init__.py).
+# Not a package: the build runs it as `python -m pyright_twoslash` from this directory.
+# The code is linted and type-checked by the repository's own gate (`pnpm run lint:py`).
+[project]
+name = "pyright-twoslash"
+version = "0.1.0"
+description = "Mine pyright hover info for a Python snippet as Twoslash hover nodes"
+requires-python = ">=3.12"
+dependencies = ["pygls>=2.1.1,<3"]
+
+[tool.uv]
+package = false

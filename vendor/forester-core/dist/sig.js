@@ -11,11 +11,30 @@
  * @bib-ref), or `flags{ k: kind, k2?: kind }` (a whitespace-separated flag string
  * whose first field is the bareword positional and the rest `key=value`).
  *
+ * A signature may end in a role, `: <role>`, saying what the construct is to a
+ * structural editor (the notes forest's page editor builds its content schema from
+ * these):
+ *
+ *   %! sig \proof(body: content) : block @inline @block
+ *   %! sig \cols(body: content) : block col{2}
+ *   %! sig \col(body: content) : item @block -cols -cols-ratio
+ *   %! sig \texfig(body: opaque) : block
+ *
+ * The first word is how it flows: `block`, `inline`, `item` (a child that only sits
+ * in its own container, as a list item or a table cell does) or `fixture` (stays
+ * where it is written). Each word after it is something it may contain: `@inline`,
+ * `@block` or `@any`, a construct by name (`tr`), a construct exactly N times
+ * (`col{2}`, which also says it holds nothing else), or `-name` for a construct
+ * that may not go inside even where the rest would allow it. With nothing listed it
+ * is opaque: its inside is never opened. A block or item moves; `fixed` after the
+ * list says it does not. Inline constructs and fixtures never move.
+ *
  * The notes forest's build validates construct options against these signatures,
  * and the editors use them for completion, hover and diagnostics; this module is
  * the one parser all of them import.
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.parseRole = parseRole;
 exports.parseSigLine = parseSigLine;
 exports.parseMacroSigs = parseMacroSigs;
 exports.flagsOf = flagsOf;
@@ -72,7 +91,48 @@ function parseField(raw) {
     }
     return { name: m[1], optional: m[2] === '?', kind: parseKind(m[3]) };
 }
-const SIG_RE = /^\s*%!\s*sig\s+\\(\S+?)\s*\((.*)\)\s*$/;
+// The role holds no parentheses, so the greedy parameter list stops at the last `)` before it.
+const SIG_RE = /^\s*%!\s*sig\s+\\(\S+?)\s*\((.*)\)\s*(?::\s*([^()]*?))?\s*$/;
+const FLOWS = new Set(['block', 'inline', 'item', 'fixture']);
+const CLASSES = new Set(['@inline', '@block', '@any']);
+const NAME = '[A-Za-z][\\w-]*';
+const EXACTLY_RE = new RegExp(`^(${NAME})\\{(\\d+)\\}$`);
+const NAME_RE = new RegExp(`^${NAME}$`);
+/** Parse the words after a signature's `:`; throws on a word it does not know. */
+function parseRole(raw) {
+    const [flow, ...words] = raw.trim().split(/\s+/);
+    if (flow === undefined || !FLOWS.has(flow)) {
+        throw new Error(`bad sig role: ${JSON.stringify(raw)} (it starts with block, inline, item or fixture)`);
+    }
+    const fixed = words.at(-1) === 'fixed';
+    const contains = [];
+    const exactly = {};
+    const excludes = [];
+    for (const word of fixed ? words.slice(0, -1) : words) {
+        const counted = EXACTLY_RE.exec(word);
+        if (counted) {
+            contains.push(counted[1]);
+            exactly[counted[1]] = Number(counted[2]);
+        }
+        else if (word.startsWith('-') && NAME_RE.test(word.slice(1))) {
+            excludes.push(word.slice(1));
+        }
+        else if (CLASSES.has(word) || NAME_RE.test(word)) {
+            contains.push(word);
+        }
+        else {
+            throw new Error(`bad sig role word: ${JSON.stringify(word)}`);
+        }
+    }
+    const movable = (flow === 'block' || flow === 'item') && !fixed;
+    return {
+        flow: flow,
+        contains: contains.length === 0 ? null : contains,
+        ...(Object.keys(exactly).length > 0 ? { exactly } : {}),
+        ...(excludes.length > 0 ? { excludes } : {}),
+        movable,
+    };
+}
 /** Parse a single `%! sig …` line, or null if the line isn't a signature. */
 function parseSigLine(line) {
     const m = SIG_RE.exec(line);
@@ -83,7 +143,8 @@ function parseSigLine(line) {
         const f = parseField(spec);
         return { name: f.name, optional: f.optional, kind: f.kind };
     });
-    return { command: `\\${m[1]}`, params };
+    const command = `\\${m[1]}`;
+    return m[3] === undefined || m[3] === '' ? { command, params } : { command, params, role: parseRole(m[3]) };
 }
 /** Collect every `%! sig` in a `.tree` source, keyed by command (with backslash). */
 function parseMacroSigs(source) {

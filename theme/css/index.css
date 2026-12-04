@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: CC0-1.0 */
 
 /*
- * The stylesheet entry point. `bundle-css` (scripts/build/stages/bundle-css.ts)
+ * The stylesheet entry point. `bundle-css` (src/build/stages/bundle-css.ts)
  * resolves the imports below with esbuild and writes the result to
  * theme/style.css, which theme-sync then copies into output/notes/ — exactly the
  * shape bundle-js already uses for theme/forester.js.
@@ -42,11 +42,13 @@
 @import url("./features/code-block.css") layer(features);
 @import url("./features/code-modal.css") layer(features);
 @import url("./features/code-syntax.css") layer(features);
+@import url("./features/twoslash.css") layer(features);
 @import url("./base/typography.css") layer(base);
 
 /* Page frame and the tree card. */
 @import url("./chrome/logo.css") layer(chrome);
 @import url("./features/tree-metadata.css") layer(features);
+@import url("./features/breadcrumb.css") layer(features);
 @import url("./layout/grid.css") layer(layout);
 @import url("./features/tree-details.css") layer(features);
 @import url("./features/toc.css") layer(features);
@@ -80,6 +82,8 @@
 
 /* Tables and the long tail. */
 @import url("./features/tables.css") layer(features);
+@import url("./features/columns.css") layer(features);
+@import url("./features/sidenote.css") layer(features);
 @import url("./base/misc.css") layer(base);
 @import url("./features/citations.css") layer(features);
 @import url("./base/elements.css") layer(base);

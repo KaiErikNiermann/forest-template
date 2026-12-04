@@ -4,7 +4,7 @@
  * head script (render/shell.ts) sets before first paint.
  *
  * These names are an API. theme/dev/javascript-source/d3/runtime.ts reads ten
- * of them through getComputedStyle to colour figures, and scripts/dev/style-ui.ts
+ * of them through getComputedStyle to colour figures, and src/dev/style-ui.ts
  * builds its toolbar from them so it follows the theme for free. Renaming one
  * is a cross-file change, not a CSS change.
  *
@@ -34,6 +34,8 @@
 
 @property --surface-color     { syntax: "<color>"; inherits: true; initial-value: rgb(0, 100, 100, 0.04); }
 
+@property --sidenote-bg       { syntax: "<color>"; inherits: true; initial-value: rgb(20, 22, 34, 0.05); }
+
 @property --surface-hover     { syntax: "<color>"; inherits: true; initial-value: rgb(0, 100, 255, 0.06); }
 
 @property --code-border-color { syntax: "<color>"; inherits: true; initial-value: rgb(12, 23, 64, 0.12); }
@@ -43,6 +45,8 @@
 @property --highlight-color   { syntax: "<color>"; inherits: true; initial-value: rgb(255, 255, 140, .3); }
 
 @property --highlight-hover   { syntax: "<color>"; inherits: true; initial-value: rgb(255, 255, 140, .6); }
+
+@property --selection-bg      { syntax: "<color>"; inherits: true; initial-value: #b4d5fe; }
 
 @property --code-keyword      { syntax: "<color>"; inherits: true; initial-value: #4e2d8c; }
 
@@ -90,6 +94,13 @@
 
 @property --on-danger-color   { syntax: "<color>"; inherits: true; initial-value: #fff; }
 
+/* Ink for diagnostics (a type error, a warning) set on a flat tint of itself;
+   --danger-color is the localhost badge's fill and is not re-pointed for dark. */
+
+@property --error-ink         { syntax: "<color>"; inherits: true; initial-value: #b3261e; }
+
+@property --warning-ink       { syntax: "<color>"; inherits: true; initial-value: #8a5a00; }
+
 /* Scrims behind the three things that cover the page. The three alphas are
    drift rather than a scale — harmonising them is a visual change, so they are
    named as they were found. */
@@ -113,11 +124,13 @@
   --link-color: #174d8b;
   --link-underline: rgb(23, 77, 139, 0.35);
   --surface-color: rgb(0, 100, 100, 0.04);
+  --sidenote-bg: rgb(20, 22, 34, 0.05);   /* a neutral gray over the page, not the teal surface tint */
   --surface-hover: rgb(0, 100, 255, 0.06);
   --code-border-color: rgb(12, 23, 64, 0.12);
   --code-shadow-color: rgb(10, 22, 60, 0.18);
   --highlight-color: rgb(255, 255, 140, .3);
   --highlight-hover: rgb(255, 255, 140, .6);
+  --selection-bg: #b4d5fe;
   --code-keyword: #4e2d8c;
   --code-string: #8b4100;
   --code-function: #004a7c;
@@ -138,6 +151,8 @@
   --badge-fg: white;
   --danger-color: #b3261e;
   --on-danger-color: #fff;
+  --error-ink: #b3261e;
+  --warning-ink: #8a5a00;
   --scrim-drawer: rgb(0, 0, 0, .28);
   --scrim-modal: rgb(0, 0, 0, 0.55);
   --scrim-palette: rgb(0, 0, 0, 0.6);
@@ -153,11 +168,13 @@
   --link-color: #86c5ff;
   --link-underline: rgb(134, 197, 255, 0.35);
   --surface-color: rgb(255, 255, 255, 0.04);
+  --sidenote-bg: rgb(255, 255, 255, 0.06);
   --surface-hover: rgb(134, 197, 255, 0.08);
   --code-border-color: rgb(134, 197, 255, 0.28);
   --code-shadow-color: rgb(0, 0, 0, 0.5);
   --highlight-color: rgb(110, 140, 255, .25);
   --highlight-hover: rgb(110, 140, 255, .45);
+  --selection-bg: #1f5fae;
   --code-keyword: #c3a6ff;
   --code-string: #ffb878;
   --code-function: #6ed1ff;
@@ -169,4 +186,6 @@
   --control-border: rgb(255, 255, 255, 0.2);
   --taxon-color: #9ea6b8;
   --taxon-color-top: #9ea6b8;
+  --error-ink: #ff9d94;
+  --warning-ink: #e8b84a;
 }

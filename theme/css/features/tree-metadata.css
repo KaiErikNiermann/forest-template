@@ -8,7 +8,8 @@
  * every one of them. See the header of tree-details.css.
  */
 
-.block.hide-metadata>details>summary>header>.metadata {
+.block.hide-metadata>details>summary>header>.metadata,
+.block.hide-metadata>details>summary>header>h1>.header-caption>.header-date {
   display: none;
 }
 

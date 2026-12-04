@@ -1,0 +1,19 @@
+--- a/src/index.html
++++ b/src/index.html
+@@ -42,15 +42,7 @@
+     <script type="module" src="arrow.mjs"></script>
+     <script type="module" src="parser.mjs"></script>
+     <script type="module" src="ui.mjs"></script>
+-    <!-- Web app manifest -->
+-    <link rel="manifest" href="manifest.json">
+-    <!-- Service worker -->
+-    <script type="module">
+-        import { Workbox } from "./Workbox/workbox-window.prod.mjs";
+-        if ("serviceWorker" in navigator) {
+-            new Workbox("service-worker.js").register();
+-        }
+-    </script>
++    <!-- Patched: no web app manifest or service worker; this copy is embedded, not installed. -->
+ </head>
+ <body>
+     <a id="logo-link" href="https://github.com/varkor/quiver" target="_blank">

@@ -24,6 +24,8 @@
       font-size: 13px;
     }
     .fgv-home-link:hover { opacity: 1; text-decoration: underline; }
+    /* In a pane of the dev server's split view (src/dev/source-edit/pane.ts) the page must not be left from within. */
+    html[data-pane] .fgv-home-link { display: none; }
   </style>
 </head>
 <body data-theme="dark">

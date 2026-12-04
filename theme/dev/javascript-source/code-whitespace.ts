@@ -18,10 +18,10 @@ const getMinimumIndent = (lines: string[]): number => {
   return indents.length > 0 ? Math.min(...indents) : 0;
 };
 
+// A line of white space alone is cleared whatever the indent: it draws nothing,
+// and keeping it only when there was no indent to take off made the result
+// depend on the other lines.
 const removeIndent = (lines: string[], indent: number): string[] => {
-  if (!indent) {
-    return lines;
-  }
   return lines.map((line) => {
     if (line.trim() === "") {
       return "";
@@ -36,7 +36,7 @@ const removeIndent = (lines: string[], indent: number): string[] => {
 /**
  * Strip the blank edge lines and the common indent from a code body.
  *
- * Runs at build time (scripts/build/render/content.ts, `renderHtml`), so the
+ * Runs at build time (src/build/render/content.ts, `renderHtml`), so the
  * HTML a visitor first paints already has the final text. Forester keeps the
  * whitespace around a macro body verbatim, so `\codeblock{lean}{\n  x\n}` reaches
  * the page as `<code>\n  x\n</code>`: a leading newline after `<code>` is not
